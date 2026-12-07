@@ -140,6 +140,22 @@ ffmpeg.exe -i distorted-hdr10.mkv -i reference-hdr10.mkv -filter_complex "[0:v]f
 
 `--only` 运行显式列出的阶段；常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。FFmpeg 默认跟踪 `master`，libaom 与 SVT-AV1 跟踪各自官方最新的 `main` 分支，其余依赖按各自更新策略选择版本。
 
+### 使用 GCC 16 交叉编译 Full
+
+在 x86_64 Ubuntu 或 WSL 中运行以下命令安装或更新项目内的 GCC 16 工具链。
+
+```bash
+./ffmpeg.sh tool gcc16
+```
+
+脚本读取 Homebrew 发布的 Linux x86_64 MinGW-w64 包，校验 SHA-256，并通过 Windows x64 UCRT 和 GCC LTO 链接测试后启用新版本。安装目录为 `toolchains/gcc16-mingw/`，活动版本由其中的 `current` 链接指向。设置 `TOOLCHAIN_REFRESH=0` 可离线复用已安装版本。
+
+通过 `TOOLCHAIN_FLAVOR=gcc16-mingw` 为 Full 显式选择 GCC 16。该配置要求开启 GCC LTO，CUDA 内核由原生 Clang 编译。默认的 LLVM-MinGW 配置提供 Windows CFG，GCC 16 配置目前未启用 CFG。
+
+```bash
+TOOLCHAIN_FLAVOR=gcc16-mingw FFBUILD_COMPILE_ONLY=1 ./ffmpeg.sh build
+```
+
 ## FFmpegFreeUI 预设
 
 若 Release 附带 JSON，可作为 [FFmpegFreeUI](https://github.com/Lake1059/FFmpegFreeUI) v6 用户预设放入 `Preset_v6\User`。预设作为可选独立附件提供，使用前请确认编码器、滤镜与本机路径匹配。

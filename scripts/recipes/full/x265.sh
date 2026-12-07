@@ -3,6 +3,11 @@
       local stage
       stage="$(stage_src "x265")" || return 1
       stage+="/source"
+      local json11="$stage/dynamicHDR10/json11/json11.cpp"
+      # HDR10+ json11 uses the global uint8_t typedef.
+      if [[ -f "$json11" ]] && ! grep -Eq '^[[:space:]]*#[[:space:]]*include[[:space:]]*<(cstdint|stdint\.h)>' "$json11"; then
+        sed -i '/^#include "json11\.h"/a #include <stdint.h>' "$json11" || return 1
+      fi
       if grep -Eq 'cmake_policy\(SET CMP00(25|54) OLD\)' "$stage/CMakeLists.txt"; then
         sed -i \
           -e 's/cmake_policy(SET CMP0025 OLD)/cmake_policy(SET CMP0025 NEW)/g' \

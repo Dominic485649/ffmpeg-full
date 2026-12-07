@@ -11,6 +11,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/workspace.sh"
 source "$SCRIPT_DIR/../lib/build-cache.sh"
+source "$SCRIPT_DIR/../lib/gcc16-mingw.sh"
 FULL_RECIPES_DIR="$SCRIPT_DIR/../recipes/full"
 
 # Existing generated paths are deliberately retained for incremental cache compatibility.
@@ -26,6 +27,7 @@ TOOLCHAIN_BIN="${TOOLCHAIN_BIN:-$TOOLCHAIN_ROOT/bin}"
 XPACK_MINGW_ROOT="${XPACK_MINGW_ROOT:-$TOOLCHAIN_ROOT/xpack-mingw-w64-gcc}"
 XPACK_MINGW_REPO="${XPACK_MINGW_REPO:-xpack-dev-tools/mingw-w64-gcc-xpack}"
 XPACK_MINGW_VERSION="${XPACK_MINGW_VERSION:-latest}"
+GCC16_MINGW_DIR="${GCC16_MINGW_DIR:-$ROOT/toolchains/gcc16-mingw}"
 LLVM_MINGW_ROOT="${LLVM_MINGW_ROOT:-$TOOLCHAIN_ROOT/llvm-mingw}"
 LLVM_MINGW_REPO="${LLVM_MINGW_REPO:-mstorsjo/llvm-mingw}"
 LLVM_MINGW_VERSION="${LLVM_MINGW_VERSION:-latest}"
@@ -61,6 +63,9 @@ INLINE_FLAGS="${INLINE_FLAGS:--finline-functions}"
 SECTION_GC_ENABLE="${SECTION_GC_ENABLE:-1}"
 LTO_ENABLE="${LTO_ENABLE:-1}"
 CFG_ENABLE="${CFG_ENABLE:-1}"
+if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
+  LTO_FLAGS="${LTO_FLAGS:--flto=auto}"
+fi
 LTO_FLAGS="${LTO_FLAGS:--flto=thin}"
 CPU_FLAGS="${CPU_FLAGS:--march=x86-64-v3 -mtune=generic}"
 
@@ -669,6 +674,9 @@ toolchain_ready() {
     xpack-mingw64-gcc)
       [[ -x "$XPACK_MINGW_ROOT/bin/$TARGET-gcc" && -x "$XPACK_MINGW_ROOT/bin/$TARGET-g++" ]] || return 1
       ;;
+    gcc16-mingw)
+      gcc16_mingw_prefix >/dev/null 2>&1 || return 1
+      ;;
     system)
       command -v "$TARGET-gcc" >/dev/null 2>&1 || return 1
       command -v "$TARGET-g++" >/dev/null 2>&1 || return 1
@@ -679,6 +687,14 @@ toolchain_ready() {
 }
 
 run_tool() {
+  if (( $# )); then
+    if [[ $# != 1 || "$1" != gcc16 ]]; then
+      echo 'Usage: ./ffmpeg.sh tool [gcc16]' >&2
+      return 2
+    fi
+    install_gcc16_mingw
+    return
+  fi
   echo "===> [子命令: tool] 检测与安装构建工具链..."
   if [[ "${TOOLCHAIN_REFRESH:-1}" != "1" ]] && toolchain_ready; then
     echo "Reuse existing toolchain by request (TOOLCHAIN_REFRESH=0)."
@@ -726,6 +742,7 @@ run_tool() {
   install_python_tools_latest
   install_nasm_latest
   install_xpack_mingw
+  if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then install_gcc16_mingw; fi
   install_llvm_mingw
   install_llvm_linux
   install_7zip_latest
@@ -795,6 +812,10 @@ EOF
     xpack-mingw64-gcc)
       "$XPACK_MINGW_ROOT/bin/$TARGET-gcc" --version | head -n 1 || true
       "$XPACK_MINGW_ROOT/bin/$TARGET-g++" --version | head -n 1 || true
+      ;;
+    gcc16-mingw)
+      "$(gcc16_mingw_prefix)/bin/$TARGET-gcc" --version | sed -n '1p'
+      "$(gcc16_mingw_prefix)/bin/$TARGET-g++" --version | sed -n '1p'
       ;;
     system)
       x86_64-w64-mingw32-gcc-win32 --version | head -n 1 || true
@@ -1903,7 +1924,10 @@ meson_quote_array() {
 
 write_meson_cross() {
   local meson_lto=false meson_lto_mode=default
-  if [[ "$LTO_ENABLE" == "1" ]]; then meson_lto=true; meson_lto_mode=thin; fi
+  if [[ "$LTO_ENABLE" == "1" ]]; then
+    meson_lto=true
+    [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]] || meson_lto_mode=thin
+  fi
 
   cat > "$BUILDROOT/mingw-cross.txt" <<EOF
 [binaries]
@@ -2061,10 +2085,20 @@ build_meson() {
 }
 
 setup_build_env() {
+  local gcc16_prefix archive_prefix="$TARGET"
   export PATH="$TOOLCHAIN_BIN:$CMAKE_ROOT/bin:$NINJA_ROOT/bin:$PYTOOLS_ROOT/bin:$NASM_ROOT/bin:$HOME/.local/bin:$PREFIX/bin:$PATH"
   case "$TOOLCHAIN_FLAVOR" in
     llvm-mingw) export PATH="$LLVM_MINGW_ROOT/bin:$PATH" ;;
     xpack-mingw64-gcc) export PATH="$XPACK_MINGW_ROOT/bin:$PATH" ;;
+    gcc16-mingw)
+      [[ "$LTO_ENABLE" == 1 ]] || { echo 'The GCC 16 profile requires LTO_ENABLE=1.' >&2; return 1; }
+      gcc16_prefix="$(gcc16_mingw_prefix 2>/dev/null)" || {
+        echo 'GCC 16 toolchain missing or invalid. Run ./ffmpeg.sh tool gcc16.' >&2
+        return 1
+      }
+      export PATH="$gcc16_prefix/bin:$PATH"
+      archive_prefix="$TARGET-gcc"
+      ;;
   esac
 
   need_cmd python3
@@ -2087,11 +2121,11 @@ setup_build_env() {
       if [[ -n "${DLLTOOL:-}" ]]; then DLLTOOL="$(canonical_tool "$DLLTOOL")"; else DLLTOOL="$(first_tool "${TARGET}-dlltool" llvm-dlltool)"; fi
       TOOLCHAIN_EXTRA_LIBS="${TOOLCHAIN_EXTRA_LIBS:-}"
       ;;
-    xpack-mingw64-gcc)
+    xpack-mingw64-gcc|gcc16-mingw)
       CC="$(canonical_tool "${CC:-${TARGET}-gcc}")"
       CXX="$(canonical_tool "${CXX:-${TARGET}-g++}")"
-      AR="$(canonical_tool "${AR:-${TARGET}-ar}")"
-      RANLIB="$(canonical_tool "${RANLIB:-${TARGET}-ranlib}")"
+      AR="$(canonical_tool "${AR:-$archive_prefix-ar}")"
+      RANLIB="$(canonical_tool "${RANLIB:-$archive_prefix-ranlib}")"
       STRIP="$(canonical_tool "${STRIP:-${TARGET}-strip}")"
       WINDRES="$(canonical_tool "${WINDRES:-${TARGET}-windres}")"
       DLLTOOL="$(canonical_tool "${DLLTOOL:-${TARGET}-dlltool}")"
@@ -2127,7 +2161,10 @@ setup_build_env() {
     COMMON_OPT_FLAGS+=" $CPU_FLAGS"
   fi
   if [[ "$SECTION_GC_ENABLE" == "1" ]]; then
-    COMMON_OPT_FLAGS+=" -ffunction-sections -fdata-sections"
+    COMMON_OPT_FLAGS+=" -ffunction-sections"
+    if [[ "$TOOLCHAIN_FLAVOR" != gcc16-mingw ]]; then
+      COMMON_OPT_FLAGS+=" -fdata-sections"
+    fi
     LDFLAGS_BASE="-Wl,--gc-sections"
   else
     LDFLAGS_BASE=""
@@ -2135,6 +2172,14 @@ setup_build_env() {
   if [[ "$LTO_ENABLE" == "1" ]]; then
     COMMON_OPT_FLAGS+=" $LTO_FLAGS"
     LDFLAGS_BASE+=" $LTO_FLAGS"
+  fi
+  if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
+    # Avoid wide auto-vectorization and struct moves on the Win64 stack
+    # (GCC PR target/54412). Explicit SIMD kernels still use their own ISA.
+    COMMON_OPT_FLAGS+=" -mprefer-vector-width=128 -mmove-max=128"
+    # MinGW GCC puts per-variable zero-initialized data in file-backed .data.
+    COMMON_OPT_FLAGS+=" -fno-data-sections"
+    LDFLAGS_BASE+=" -fuse-linker-plugin"
   fi
   # Control Flow Guard: -mguard=cf emits the guard tables, the linker flag sets
   # IMAGE_DLLCHARACTERISTICS_GUARD_CF so the loader validates indirect calls.
@@ -2179,9 +2224,15 @@ require_wsl_tool() {
 
 find_runtime_dll() {
   local dll="$1" dir found
-  for dir in \
-    "$PREFIX/bin" \
-    "$LLVM_MINGW_ROOT/bin" "$LLVM_MINGW_ROOT/$TARGET/bin" "$(dirname "$CC")"; do
+  local compiler_bin
+  compiler_bin="$(dirname "$CC")"
+  local -a runtime_dirs
+  if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
+    runtime_dirs=("$compiler_bin/../$TARGET/bin" "$compiler_bin/../$TARGET/lib" "$compiler_bin")
+  else
+    runtime_dirs=("$LLVM_MINGW_ROOT/bin" "$LLVM_MINGW_ROOT/$TARGET/bin" "$compiler_bin")
+  fi
+  for dir in "$PREFIX/bin" "${runtime_dirs[@]}"; do
     [[ -d "$dir" ]] || continue
     found="$(find "$dir" -maxdepth 1 -type f -iname "$dll" -print -quit 2>/dev/null || true)"
     if [[ -n "$found" ]]; then
@@ -2589,6 +2640,11 @@ verify_vmaf() {
   echo "== Verify CPU VMAF default and v1 models =="
   filters="$("$ffmpeg" -hide_banner -filters 2>/dev/null)"
   grep -q 'libvmaf' <<<"$filters" || { echo "libvmaf filter is missing" >&2; exit 1; }
+  "$ffmpeg" -hide_banner -loglevel error \
+    -f lavfi -i 'testsrc2=size=1920x1080:rate=1' \
+    -f lavfi -i 'testsrc2=size=1920x1080:rate=1' \
+    -filter_complex '[0:v][1:v]libvmaf' \
+    -frames:v 1 -f null - >/dev/null
   "$ffmpeg" -hide_banner -loglevel error \
     -f lavfi -i 'testsrc2=size=1920x1080:rate=1' \
     -f lavfi -i 'testsrc2=size=1920x1080:rate=1' \
@@ -3354,7 +3410,7 @@ show_help() {
 
 命令:
   all             顺序执行完整构建流程: tool -> update -> build (默认)
-  tool            仅安装本地构建环境与工具链 (包括 MinGW 和 CUDA)
+  tool [gcc16]    安装构建工具；指定 gcc16 时只安装或更新项目的 GCC 16 交叉工具链
   update          仅从官方源或镜像克隆/更新所有依赖库源码
   build [stage]   执行构建；可选 [stage] 从该阶段继续，仅接受一个起始阶段
   build --only stage[,stage...]  仅构建明确列出的库，不自动补齐依赖、不清空安装前缀
@@ -3366,6 +3422,7 @@ show_help() {
   全局安装目录：${GLOBAL_TOOLCHAIN_ROOT:-/usr/local}；可执行文件在 /usr/local/bin
   同步安装最新稳定版 CMake / Ninja / Meson / NASM；apt 只安装 bootstrap 依赖
   可选 GCC：TOOLCHAIN_FLAVOR=system 使用 apt win32；TOOLCHAIN_FLAVOR=xpack-mingw64-gcc 使用 xPack GCC
+  项目 GCC 16：./ffmpeg.sh tool gcc16；使用 TOOLCHAIN_FLAVOR=gcc16-mingw 显式选择 GCC LTO 构建
   跳过 CUDA Toolkit：CUDA_TOOLKIT_ENABLE=0 ./ffmpeg.sh tool
   仅编译且不执行 FFmpeg 程序：FFBUILD_COMPILE_ONLY=1 ./ffmpeg.sh build
   CUDA 设备编译器：CUDA_CLANG=clang-linux，默认 CUDA_ARCH=sm_75
@@ -3373,6 +3430,7 @@ show_help() {
 常见示例:
   $0 all
   $0 tool
+  $0 tool gcc16
   $0 update
   $0 build
   $0 build --ffmpeg
@@ -3401,7 +3459,7 @@ case "$cmd" in
     run_build
     ;;
   tool)
-    run_tool
+    run_tool "$@"
     ;;
   update)
     run_update "${1:-}"

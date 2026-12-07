@@ -26,6 +26,7 @@
 /scripts/lib/*
 !/scripts/lib/workspace.sh
 !/scripts/lib/build-cache.sh
+!/scripts/lib/gcc16-mingw.sh
 !/scripts/lib/lite-common.sh
 !/scripts/lib/feature_policy.py
 !/scripts/recipes/

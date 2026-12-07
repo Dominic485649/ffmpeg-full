@@ -13,7 +13,7 @@ case "$1" in
   help|-h|--help)
     printf 'Usage: %s [full|nvenc|qsv|nmr] [all|update|build|clean] [args...]\n' "$0"
     printf '       %s [all|update|build|clean] [profile] [args...]\n' "$0"
-    printf '       %s tool\nDefault profile: %s\n' "$0" "$default_profile"
+    printf '       %s tool [gcc16]\nDefault profile: %s\n' "$0" "$default_profile"
     exit 0
     ;;
   tool)

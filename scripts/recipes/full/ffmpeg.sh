@@ -170,6 +170,13 @@
       local lto_flags=()
       if [[ "$LTO_ENABLE" == "1" ]]; then
         lto_flags=(--enable-lto=thin)
+        if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then lto_flags=(--enable-lto=auto); fi
+      fi
+      local -a nm_flags=()
+      if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
+        local gcc_nm
+        gcc_nm="$(canonical_tool "$TARGET-gcc-nm")" || return 1
+        nm_flags=(--nm="$gcc_nm")
       fi
 
       local policy_flags_text
@@ -193,6 +200,7 @@
         --ld="$CXX" \
         --ar="$AR" \
         --ranlib="$RANLIB" \
+        "${nm_flags[@]}" \
         --pkg-config="$PKG_CONFIG" \
         --pkg-config-flags=--static \
         --optflags="$CFLAGS" \
@@ -289,6 +297,15 @@
         --enable-encoder=aac \
         "${policy_flags[@]}"
 
+      if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
+        # g++ adds libstdc++ after the LTO inputs. Earlier explicit imports
+        # can conflict with the C++ library definitions in those inputs.
+        sed -Ei '/^EXTRALIBS(-[[:alnum:]_]+)?=/ {
+          :remove_stdlib
+          s/(=|[[:blank:]])-lstdc\+\+([[:blank:]]|$)/\1\2/g
+          t remove_stdlib
+        }' ffbuild/config.mak || return 1
+      fi
       verify_full_ffmpeg_config ffbuild/config.mak "$ff_stage"
       if ! grep -qx 'HAVE_LIBVMAF_PICTURE_CONVERT=yes' ffbuild/config.mak; then
         echo 'Upstream VMAF color support was not enabled; rebuild libvmaf with conversion support' >&2
