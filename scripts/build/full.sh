@@ -96,6 +96,7 @@ declare -A URLS=(
   [brotli]="https://github.com/google/brotli.git"
   [dav1d]="https://code.videolan.org/videolan/dav1d.git"
   [svtav1]="https://github.com/AOMediaCodec/SVT-AV1"
+  [vvenc]="https://github.com/fraunhoferhhi/vvenc.git"
   [libvpl]="https://github.com/intel/libvpl.git"
   [x264]="https://github.com/mirror/x264.git"
   [x265]="https://bitbucket.org/multicoreware/x265_git.git"
@@ -152,6 +153,7 @@ declare -A TAG_REGEX=(
   [brotli]='^v?[0-9]+(\.[0-9]+)*$'
   [dav1d]='^[0-9]+(\.[0-9]+)*$'
   [svtav1]='main'
+  [vvenc]='master'
   [libvpl]='^v2\.[0-9]+(\.[0-9]+)*$'
   [x264]='stable|master'
   [x265]='^[0-9]+\.[0-9]+(\.[0-9]+)*$|^v[0-9]+\.[0-9]+(\.[0-9]+)*$'
@@ -235,6 +237,7 @@ STAGES=(
   "jxrlib"
   "dav1d"
   "svtav1"
+  "vvenc"
   "libvpl"
   "x264"
   "x265"
@@ -1319,7 +1322,7 @@ checkout_stable() {
   echo "     -> $name: source=$remote_url, ref=$tag, commit=$commit_hash"
 }
 
-full_verify_main_checkout() {
+full_verify_branch_checkout() {
   local name="$1" repo_dir="$2" git_dir state index_flags
   verify_source_repo_clean "$repo_dir" || return 1
   git_dir="$(git -C "$repo_dir" rev-parse --absolute-git-dir)" || return 1
@@ -1337,11 +1340,11 @@ full_verify_main_checkout() {
   fi
 }
 
-# These two projects track official main, independently of the user's origin.
+# Resolve the configured branch from the official URL independently of origin.
 # The per-commit ref records an observed official selection for later builds;
 # it never moves a user branch or an origin remote-tracking ref.
-full_update_official_main() {
-  local name="$1" repo_dir="$2" url="${URLS[$1]}"
+full_update_official_branch() {
+  local name="$1" repo_dir="$2" url="${URLS[$1]}" upstream_branch="${TAG_REGEX[$1]}"
   local refs sha ref extra expected="" current actual initial_branch branch
   local record_ref recorded url_key resolved_url mode fetched=0 tree
   local GIT_NO_REPLACE_OBJECTS=1
@@ -1353,26 +1356,26 @@ full_update_official_main() {
     echo "$name official URL is rewritten by Git configuration; refusing selection" >&2
     return 1
   }
-  echo "===> resolve $name $url refs/heads/main"
+  echo "===> resolve $name $url refs/heads/$upstream_branch"
   refs="$(full_ls_remote_retry "$url" --heads --refs)" || {
-    echo "$name official main is unavailable; refusing offline or tag fallback" >&2
+    echo "$name official $upstream_branch is unavailable; refusing offline or tag fallback" >&2
     return 1
   }
   while IFS=$'\t' read -r sha ref extra; do
-    [[ "$ref" == refs/heads/main ]] || continue
+    [[ "$ref" == "refs/heads/$upstream_branch" ]] || continue
     if [[ -n "$expected" || -n "$extra" || ! "$sha" =~ ^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$ ]]; then
-      echo "$name official main has an invalid or ambiguous object ID" >&2
+      echo "$name official $upstream_branch has an invalid or ambiguous object ID" >&2
       return 1
     fi
     expected="${sha,,}"
   done <<< "$refs"
   [[ -n "$expected" ]] || {
-    echo "$name official refs/heads/main not found; refusing offline or tag fallback" >&2
+    echo "$name official refs/heads/$upstream_branch not found; refusing offline or tag fallback" >&2
     return 1
   }
 
   clone_if_missing "$name" || return 1
-  full_verify_main_checkout "$name" "$repo_dir" || return 1
+  full_verify_branch_checkout "$name" "$repo_dir" || return 1
   resolved_url="$(git -C "$repo_dir" ls-remote --get-url "$url")" || return 1
   [[ "$resolved_url" == "$url" ]] || {
     echo "$name official URL is rewritten by source Git configuration; refusing fetch" >&2
@@ -1384,7 +1387,7 @@ full_update_official_main() {
   url_key="$(printf '%s' "$url" | sha256sum)" || return 1
   url_key="${url_key%% *}"
   [[ "$url_key" =~ ^[0-9a-f]{64}$ ]] || return 1
-  record_ref="refs/ffbuild/official-main/$name/$url_key/$expected"
+  record_ref="refs/ffbuild/official-$upstream_branch/$name/$url_key/$expected"
   if git -C "$repo_dir" symbolic-ref -q "$record_ref" >/dev/null 2>&1; then
     echo "$name selection record is a symbolic ref; preserving it" >&2
     return 1
@@ -1414,11 +1417,11 @@ full_update_official_main() {
   [[ "$fetched" == 1 ]] || return 1
   actual="$(git -C "$repo_dir" rev-parse --verify "$expected^{commit}")" || return 1
   [[ "$actual" == "$expected" && "$(git -C "$repo_dir" cat-file -t "$expected")" == commit ]] || {
-    echo "$name fetched object is not the selected main commit" >&2
+    echo "$name fetched object is not the selected $upstream_branch commit" >&2
     return 1
   }
   GIT_NO_REPLACE_OBJECTS=1 git -C "$repo_dir" merge-base --is-ancestor "$current" "$expected" || {
-    echo "$name cannot fast-forward the current checkout to official main; preserving it" >&2
+    echo "$name cannot fast-forward the current checkout to official $upstream_branch; preserving it" >&2
     return 1
   }
 
@@ -1427,11 +1430,11 @@ full_update_official_main() {
   for sha in "$current" "$expected"; do
     tree="$(git -C "$repo_dir" ls-tree -r "$sha")" || return 1
     if grep -q '^160000 ' <<< "$tree"; then
-      echo "$name contains submodules; refusing an unattended main update" >&2
+      echo "$name contains submodules; refusing an unattended branch update" >&2
       return 1
     fi
   done
-  full_verify_main_checkout "$name" "$repo_dir" || return 1
+  full_verify_branch_checkout "$name" "$repo_dir" || return 1
   actual="$(git -C "$repo_dir" rev-parse --verify 'HEAD^{commit}')" || return 1
   branch="$(git -C "$repo_dir" symbolic-ref -q HEAD || true)"
   [[ "$actual" == "$current" && "$branch" == "$initial_branch" ]] || {
@@ -1446,7 +1449,7 @@ full_update_official_main() {
   if [[ -z "$recorded" ]]; then
     git -C "$repo_dir" update-ref --no-deref "$record_ref" "$expected" "" || return 1
   fi
-  echo "     -> $name: source=$url, ref=refs/heads/main, commit=$expected"
+  echo "     -> $name: source=$url, ref=refs/heads/$upstream_branch, commit=$expected"
 }
 
 update_one() {
@@ -1458,11 +1461,11 @@ update_one() {
   if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
     verify_source_repo_clean "$repo_dir" || return 1
     case "$name" in
-      libaom|svtav1) full_verify_main_checkout "$name" "$repo_dir" || return 1 ;;
+      libaom|svtav1|vvenc) full_verify_branch_checkout "$name" "$repo_dir" || return 1 ;;
     esac
   fi
   case "$name" in
-    libaom|svtav1) full_update_official_main "$name" "$repo_dir"; return $? ;;
+    libaom|svtav1|vvenc) full_update_official_branch "$name" "$repo_dir"; return $? ;;
   esac
   clone_if_missing "$name" || return 1
 
@@ -1535,6 +1538,7 @@ run_update() {
     brotli
     dav1d
     svtav1
+    vvenc
     libvpl
     x264
     x265
@@ -1586,7 +1590,7 @@ run_update() {
     repo_dir="$(ffbuild_source_dir "$r")" || return 1
     if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
       case "$r" in
-        libaom|svtav1) full_verify_main_checkout "$r" "$repo_dir" || return 1 ;;
+        libaom|svtav1|vvenc) full_verify_branch_checkout "$r" "$repo_dir" || return 1 ;;
         *) verify_source_repo_clean "$repo_dir" || return 1 ;;
       esac
     fi
@@ -1656,6 +1660,7 @@ normalize_stage() {
     jxrlib|jxr|jpegxr) echo "jxrlib" ;;
     dav1d) echo "dav1d" ;;
     svtav1|svt-av1|svt) echo "svtav1" ;;
+    vvenc|libvvenc) echo "vvenc" ;;
     libvpl|vpl) echo "libvpl" ;;
     x264) echo "x264" ;;
     x265) echo "x265" ;;
@@ -2412,7 +2417,7 @@ verify_full_ffmpeg_config() {
       
     CONFIG_ICONV CONFIG_LIBPLACEBO_FILTER CONFIG_VULKAN
     CONFIG_LIBVPL CONFIG_AV1_QSV_ENCODER CONFIG_HEVC_QSV_ENCODER
-    CONFIG_LIBAOM_AV1_ENCODER CONFIG_LIBSVTAV1_ENCODER
+    CONFIG_LIBAOM_AV1_ENCODER CONFIG_LIBSVTAV1_ENCODER CONFIG_LIBVVENC CONFIG_LIBVVENC_ENCODER
     CONFIG_LIBX264_ENCODER CONFIG_LIBX264RGB_ENCODER CONFIG_LIBX265_ENCODER
     CONFIG_LIBVMAF_FILTER CONFIG_LIBJXL_DECODER CONFIG_LIBJXL_ANIM_DECODER
     CONFIG_LIBJXR CONFIG_LIBJXR_DECODER CONFIG_IMAGE2_DEMUXER CONFIG_IMAGE_JPEGXR_PIPE_DEMUXER
@@ -2547,6 +2552,7 @@ verify_encoder_bitdepths() {
   encoder_bitdepth_smoke "$ffmpeg" libaom-av1 yuv420p12le
   encoder_bitdepth_smoke "$ffmpeg" libsvtav1 yuv420p
   encoder_bitdepth_smoke "$ffmpeg" libsvtav1 yuv420p10le
+  encoder_bitdepth_smoke "$ffmpeg" libvvenc yuv420p10le
 }
 
 verify_dolby_vision_support() {
@@ -2847,6 +2853,7 @@ full_stage_outputs() (
     jxrlib) lib=jxrglue; pc=libjxr; header=jxrlib; outputs+=("$PREFIX/lib/libjpegxr.a") ;;
     dav1d) lib=dav1d; pc=dav1d; header=dav1d ;;
     svtav1) lib=SvtAv1Enc; pc=SvtAv1Enc; header=svt-av1 ;;
+    vvenc) lib=vvenc; pc=libvvenc; header=vvenc ;;
     libvpl) lib=vpl; pc=vpl; header=vpl ;;
     x264) lib=x264; pc=x264; header=x264.h; outputs+=("$PREFIX/include/x264_config.h") ;;
     x265) lib=x265; pc=x265; header=x265.h; outputs+=("$PREFIX/include/x265_config.h") ;;
@@ -3123,6 +3130,7 @@ write_full_manifest() {
   if [[ "$ffmpeg_built" == "1" ]]; then
     manifest_args+=(--validate "FFmpeg stage configured, linked, and its runtime DLL closure was checked")
     manifest_args+=(--validate "Static libjxr JPEG XR decoder is registered; no JPEG XR encoder")
+    manifest_args+=(--validate "VVenC encoded 10-bit 4:2:0 VVC successfully")
   else
     manifest_args+=(--skip "FFmpeg was not relinked; packaged executable/DLL hashes describe the pre-existing Full package, not this library-only build")
   fi

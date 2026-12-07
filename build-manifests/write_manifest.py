@@ -16,9 +16,10 @@ from pathlib import Path
 
 # These are update policies, not an assertion that a compile-only checkout was
 # freshly fetched. The updater's per-URL, per-commit refs supply that evidence.
-FULL_OFFICIAL_MAIN = {
-    "libaom": "https://aomedia.googlesource.com/aom",
-    "svtav1": "https://github.com/AOMediaCodec/SVT-AV1",
+FULL_OFFICIAL_BRANCHES = {
+    "libaom": ("https://aomedia.googlesource.com/aom", "main"),
+    "svtav1": ("https://github.com/AOMediaCodec/SVT-AV1", "main"),
+    "vvenc": ("https://github.com/fraunhoferhhi/vvenc.git", "master"),
 }
 
 
@@ -29,12 +30,12 @@ def run(*args: str) -> str:
         return ""
 
 
-def official_main_selection(name: str, path: Path, commit: str) -> dict[str, object]:
-    url = FULL_OFFICIAL_MAIN[name]
+def official_branch_selection(name: str, path: Path, commit: str) -> dict[str, object]:
+    url, branch = FULL_OFFICIAL_BRANCHES[name]
     recorded = False
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit):
         url_key = hashlib.sha256(url.encode("utf-8")).hexdigest()
-        ref = f"refs/ffbuild/official-main/{name}/{url_key}/{commit}"
+        ref = f"refs/ffbuild/official-{branch}/{name}/{url_key}/{commit}"
         candidates = [path]
         # Incremental staging may import a new HEAD without copying every Git
         # ref. Consult its recorded original source as well as the staged copy.
@@ -58,8 +59,8 @@ def official_main_selection(name: str, path: Path, commit: str) -> dict[str, obj
                 break
     return {
         "canonical_url": url,
-        "branch": "main",
-        "ref": "refs/heads/main",
+        "branch": branch,
+        "ref": f"refs/heads/{branch}",
         "selection_recorded": recorded,
         "selected_commit": commit if recorded else None,
     }
@@ -105,8 +106,8 @@ def repo_info(name: str, path: Path, *, build_name: str = "") -> dict[str, objec
         "working_tree_status_entries": len(status.splitlines()),
         "working_tree_patch_sha256": changes.hexdigest(),
     }
-    if build_name in {"full", "full-compile-only"} and name in FULL_OFFICIAL_MAIN:
-        info["upstream_selection"] = official_main_selection(name, path, commit)
+    if build_name in {"full", "full-compile-only"} and name in FULL_OFFICIAL_BRANCHES:
+        info["upstream_selection"] = official_branch_selection(name, path, commit)
     return info
 
 
@@ -246,6 +247,7 @@ def main() -> int:
                   "CONFIG_VQE_AMF_FILTER", "CONFIG_AMF_CAPTURE_FILTER",
                   "CONFIG_LIBOPUS", "CONFIG_LIBOPUS_ENCODER", "CONFIG_OPUS_DECODER",
                   "CONFIG_LIBVPL", "CONFIG_LIBX264_ENCODER", "CONFIG_LIBX265_ENCODER",
+                  "CONFIG_LIBVVENC", "CONFIG_LIBVVENC_ENCODER",
                   "CONFIG_HEVC_NVENC_ENCODER", "CONFIG_AV1_NVENC_ENCODER",
                   "CONFIG_HEVC_QSV_ENCODER", "CONFIG_AV1_QSV_ENCODER")
         lines = set(args.config_mak.read_text(errors="replace").splitlines())
@@ -266,7 +268,7 @@ def main() -> int:
         "build_name": args.build_name,
         "build_started": args.started,
         "build_completed": completed,
-        "source_update_policy": "Full libaom and SVT-AV1 track official main; other sources use configured branches or latest stable tags; commits describe this build only",
+        "source_update_policy": "Full libaom and SVT-AV1 track official main; VVenC tracks official master; other sources use configured branches or latest stable tags; commits describe this build only",
         "build_scope": {
             "mode": args.build_mode,
             "compile_only": args.build_name.endswith("-compile-only"),

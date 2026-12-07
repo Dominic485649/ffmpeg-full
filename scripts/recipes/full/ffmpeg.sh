@@ -39,6 +39,10 @@
         echo "缺少 SvtAv1Enc，请先编译 svtav1 阶段"
         exit 1
       }
+      PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" "$PKG_CONFIG" --static --exists libvvenc || {
+        echo "缺少 libvvenc，请先编译 vvenc 阶段" >&2
+        return 1
+      }
       PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" "$PKG_CONFIG" --exists x264 || {
         echo "缺少 x264，请先编译 x264 阶段"
         exit 1
@@ -180,7 +184,7 @@
       fi
 
       local policy_flags_text
-      policy_flags_text="$(python3 -I "$SCRIPT_DIR/../lib/feature_policy.py" ffmpeg-flags "$ff_stage")" || return 1
+      policy_flags_text="$(python3 -I "$SCRIPT_DIR/../lib/feature_policy.py" ffmpeg-full-flags "$ff_stage")" || return 1
       local -a policy_flags=()
       mapfile -t policy_flags <<< "$policy_flags_text"
       ensure_host_glslc
@@ -266,6 +270,7 @@
         --enable-libmp3lame \
         --enable-libsoxr \
         --enable-libaom \
+        --enable-libvvenc \
         --enable-libvpx \
         --enable-libopenjpeg \
         --enable-libsrt \
@@ -293,6 +298,7 @@
         --enable-encoder=h264_qsv \
         --enable-encoder=libx264 \
         --enable-encoder=libx265 \
+        --enable-encoder=libvvenc \
         --enable-encoder=libmp3lame \
         --enable-encoder=aac \
         "${policy_flags[@]}"

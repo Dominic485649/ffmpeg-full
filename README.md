@@ -18,7 +18,7 @@
 
 | 类别 | 提供的能力 |
 |---|---|
-| 软件视频编码 | x264 **8-bit**、x265 **10-bit**、libaom AV1 **8/10/12-bit**、SVT-AV1 **8/10-bit** |
+| 软件视频编码 | x264 **8-bit**、x265 **10-bit**、libaom AV1 **8/10/12-bit**、SVT-AV1 **8/10-bit**、VVenC H.266/VVC **10-bit**（`libvvenc`） |
 | 视频解码 | FFmpeg 原生常用解码器，包含原生 VVC、VP3/VP4、VP8/VP9、`avs` / `cavs`（AVS1）；libvpx 支持透明 WebM 与高位深 VP9 解码 |
 | NVIDIA | H.264/HEVC/AV1 NVENC、NVDEC、CUDA；`scale_cuda`、`yadif_cuda`、`bwdif_cuda`、`overlay_cuda` 等滤镜 |
 | Intel | oneVPL/QSV 编解码；`vpp_qsv`、`scale_qsv`、去隔行、叠加与拼接滤镜 |
@@ -138,7 +138,7 @@ ffmpeg.exe -i distorted-hdr10.mkv -i reference-hdr10.mkv -filter_complex "[0:v]f
 ./ffmpeg.sh build --only x265,ffmpeg
 ```
 
-`--only` 运行显式列出的阶段；常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。FFmpeg 默认跟踪 `master`，libaom 与 SVT-AV1 跟踪各自官方最新的 `main` 分支，其余依赖按各自更新策略选择版本。
+`--only` 运行显式列出的阶段；常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。FFmpeg 默认跟踪 `master`，VVenC 跟踪官方 `master`，libaom 与 SVT-AV1 跟踪各自官方 `main`。其余依赖按各自更新策略选择版本。
 
 ### 使用 GCC 16 交叉编译 Full
 

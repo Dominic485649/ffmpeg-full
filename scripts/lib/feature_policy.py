@@ -25,11 +25,11 @@ REMOVED_LIBRARIES = (
     'LIBARIBCAPTION', 'LIBOPENMPT', 'LIBSPEEX', 'LIBTWOLAME', 'LIBZVBI',
     'LIBGSM', 'LIBOPENCORE_AMRNB', 'LIBOPENCORE_AMRWB', 'LIBVO_AMRWBENC',
     'VAPOURSYNTH', 'OPENCL', 'DXVA2', 'SWSCALE_VULKAN',
-    'LIBVORBIS', 'LIBTHEORA', 'LIBVVENC',
+    'LIBVORBIS', 'LIBTHEORA',
 )
 REMOVED_ENCODERS = (
     'mp2', 'mp2fixed', 'h264_amf', 'libvpx_vp8', 'libvpx_vp9', 'vp9_qsv',
-    'libvvenc', 'vorbis', 'libvorbis', 'libtheora', 'libjxl', 'libjxl_anim',
+    'vorbis', 'libvorbis', 'libtheora', 'libjxl', 'libjxl_anim',
 )
 REMOVED_DECODERS = (
     'mp2', 'mp2float', 'speex', 'gsm', 'gsm_ms', 'amrnb', 'amrwb',
@@ -62,12 +62,14 @@ def replace_file(path, text):
             os.unlink(name)
 
 
-def configure_flags(source):
+def configure_flags(source, *, full=False):
     configure = regular(Path(source) / 'configure')
     flags = ['--disable-' + name.lower().replace('_', '-') for name in REMOVED_LIBRARIES]
     flags += [f'--disable-filter={name}' for name in REMOVED_FILTERS]
     flags += [f'--disable-encoder={name}' for name in REMOVED_ENCODERS]
     flags += [f'--disable-decoder={name}' for name in REMOVED_DECODERS]
+    if not full:
+        flags += ['--disable-libvvenc', '--disable-encoder=libvvenc']
     for category, option in (('encoders', 'encoder'), ('hwaccels', 'hwaccel'), ('filters', 'filter')):
         result = subprocess.run([str(configure), '--list-' + category], check=True,
                                 capture_output=True, text=True)
@@ -364,10 +366,10 @@ def main():
         print(json.dumps(MODELS))
         return
     if len(sys.argv) != 3:
-        raise ValueError('usage: feature_policy.py {ffmpeg-flags|ffmpeg-source|ffmpeg-restricted-cli|check-config|x264|x265|amf|vmaf|brotli|jxl} PATH; or models')
+        raise ValueError('usage: feature_policy.py {ffmpeg-flags|ffmpeg-full-flags|ffmpeg-source|ffmpeg-restricted-cli|check-config|x264|x265|amf|vmaf|brotli|jxl} PATH; or models')
     mode, path = sys.argv[1:]
-    if mode == 'ffmpeg-flags':
-        configure_flags(path)
+    if mode in {'ffmpeg-flags', 'ffmpeg-full-flags'}:
+        configure_flags(path, full=mode == 'ffmpeg-full-flags')
     elif mode == 'check-config':
         check_config(path)
     elif mode == 'ffmpeg-source':
