@@ -2,7 +2,7 @@
 
 面向视频转码、字幕渲染、音频处理和画质评估的 Windows x64 FFmpeg 构建，提供丰富的软件编解码器与 NVIDIA、Intel、AMD 硬件处理接口。
 
-**程序组成：`ffmpeg.exe`、`ffprobe.exe`、`ffplay.exe` 及配套 DLL。**
+**Full 包含 `ffmpeg.exe`、`ffprobe.exe`、`ffplay.exe` 和七个 FFmpeg DLL。**
 
 [下载 Release](https://github.com/Dominic485649/ffmpeg-full/releases) · [NVENC Lite](https://github.com/Dominic485649/ffmpeg-nvenc-lite) · [QSV Lite](https://github.com/Dominic485649/ffmpeg-qsv-lite)
 
@@ -10,7 +10,7 @@
 
 | 版本 | 主要用途 | 程序组成 |
 |---|---|---|
-| **Full（本仓库）** | 软件编码、硬件转码、字幕、图像、音频、网络与 VMAF | 三个 EXE + 配套 DLL |
+| **Full（本仓库）** | 软件编码、硬件转码、字幕、图像、音频、网络与 VMAF | 三个 EXE + 七个 DLL |
 | [NVENC Lite](https://github.com/Dominic485649/ffmpeg-nvenc-lite) | NVIDIA HEVC/AV1 编码、NVDEC 与 CUDA 滤镜 | 单个 `ffmpeg.exe` |
 | [QSV Lite](https://github.com/Dominic485649/ffmpeg-qsv-lite) | Intel HEVC/AV1 编码、QSV 滤镜与现代 D3D 硬解 | 单个 `ffmpeg.exe` |
 
@@ -23,7 +23,7 @@
 | NVIDIA | H.264/HEVC/AV1 NVENC、NVDEC、CUDA；`scale_cuda`、`yadif_cuda`、`bwdif_cuda`、`overlay_cuda` 等滤镜 |
 | Intel | oneVPL/QSV 编解码；`vpp_qsv`、`scale_qsv`、去隔行、叠加与拼接滤镜 |
 | AMD / Windows 图形接口 | HEVC/AV1 AMF 编码、AMF 解码；`vpp_amf`、`sr_amf`、`frc_amf`、`vqe_amf` 等滤镜；现代 D3D11/D3D12 设备和硬解路径 |
-| 图像与色彩 | PNG/APNG、有损/无损/透明/动画 WebP、AVIF、JPEG XL 静态/动画解码、JPEG 2000、JPEG XR 解码（`.jxr`、`.wdp`、`.hdp`）；libplacebo、Vulkan、zimg、LCMS/ICC |
+| 图像与色彩 | PNG/APNG、有损/无损/透明/动画 WebP、AVIF、JPEG 2000、JPEG XR 解码（`.jxr`、`.wdp`、`.hdp`）；libplacebo、Vulkan、zimg、LCMS/ICC |
 | 字体与字幕 | libass、FreeType、HarfBuzz、FriBidi、Fontconfig；`subtitles`、`drawtext` |
 | 画质评估 | CPU `libvmaf`，内置 **17 个官方模型**；PSNR、SSIM、XPSNR 等 |
 | 音频 | 原生 AAC（含 NMR 参数）、libopus、MP3、FLAC、Ogg/Opus；SoXR 重采样、Rubber Band 变速变调 |
@@ -35,10 +35,12 @@
 
 ## 下载与安装
 
+**安装器会先清空目标目录内的全部文件和子目录，失败不回滚。请使用 FFmpeg 专用目录，提前移走需要保留的文件。**
+
 1. 在 [Releases](https://github.com/Dominic485649/ffmpeg-full/releases) 选择版本并查看该版本说明。
 2. 使用该版本提供的 `*-setup.exe` 时，可运行 7-Zip SFX 安装器，选择有写入权限的目录，并决定是否加入**当前用户 PATH**。
 3. 便携使用时，可用 7-Zip 提取整套 EXE/DLL，并按需手动设置 PATH。
-4. Full 使用动态链接，运行与升级时请保持整套 EXE/DLL 的版本一致；建议使用独立目录存放每个版本。
+4. 请将三个程序和七个带主版本号的 FFmpeg DLL 放在同一个目录，升级时整套替换。
 5. PATH 设置完成后，重新打开终端。
 
 运行环境为 **64 位 Windows**，CPU 须满足 **x86-64-v3（含 AVX2 等指令）**。硬件加速需要相应 GPU 与驱动，libplacebo 需要可用的 Vulkan 驱动；Vulkan loader 使用系统/显卡驱动提供的 `vulkan-1.dll`。
@@ -139,6 +141,10 @@ ffmpeg.exe -i distorted-hdr10.mkv -i reference-hdr10.mkv -filter_complex "[0:v]f
 ```
 
 `--only` 运行显式列出的阶段；常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。FFmpeg 默认跟踪 `master`，VVenC 跟踪官方 `master`，libaom 与 SVT-AV1 跟踪各自官方 `main`。其余依赖按各自更新策略选择版本。
+
+使用 `FFBUILD_FIXED_CACHE=1 ./ffmpeg.sh build full` 可以在固定目录更新构建缓存。配置、工具链和依赖兼容时复用对象文件，需要重编时只重建带有归属记录的固定工作目录。请把本地修改放在源码检出中，避免直接编辑缓存。原有的历史工作目录会保留。
+
+Full 使用 FFmpeg 上游的共享库布局，分别生成 avcodec、avdevice、avfilter、avformat、avutil、swresample 和 swscale。Shaderc 静态链接。GCC 版还静态链接 libstdc++、libgcc 和 winpthread，无需单独分发这三个运行库。
 
 ### 使用 GCC 16 交叉编译 Full
 

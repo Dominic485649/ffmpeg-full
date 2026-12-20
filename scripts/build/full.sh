@@ -90,10 +90,8 @@ declare -A URLS=(
   [fribidi]="https://github.com/fribidi/fribidi.git"
   [libass]="https://github.com/libass/libass.git"
   [fontconfig]="https://gitlab.freedesktop.org/fontconfig/fontconfig.git"
-  [libjxl]="https://github.com/libjxl/libjxl.git"
   [jxrlib]="https://github.com/scrubbbbs/jxrlib-kif.git"
   [expat]="https://github.com/libexpat/libexpat.git"
-  [brotli]="https://github.com/google/brotli.git"
   [dav1d]="https://code.videolan.org/videolan/dav1d.git"
   [svtav1]="https://github.com/AOMediaCodec/SVT-AV1"
   [vvenc]="https://github.com/fraunhoferhhi/vvenc.git"
@@ -147,10 +145,8 @@ declare -A TAG_REGEX=(
   [fribidi]='^v?[0-9]+(\.[0-9]+)*$'
   [libass]='^v?[0-9]+(\.[0-9]+)*$'
   [fontconfig]='^[0-9]+(\.[0-9]+)*$'
-  [libjxl]='^v[0-9]+(\.[0-9]+)*$'
   [jxrlib]='main'
   [expat]='^R_[0-9]+(_[0-9]+)+$'
-  [brotli]='^v?[0-9]+(\.[0-9]+)*$'
   [dav1d]='^[0-9]+(\.[0-9]+)*$'
   [svtav1]='main'
   [vvenc]='master'
@@ -232,8 +228,6 @@ STAGES=(
   "libbluray"
   "libass"
   "libwebp"
-  "brotli"
-  "libjxl"
   "jxrlib"
   "dav1d"
   "svtav1"
@@ -1532,10 +1526,8 @@ run_update() {
     fribidi
     libass
     fontconfig
-    libjxl
     jxrlib
     expat
-    brotli
     dav1d
     svtav1
     vvenc
@@ -1655,8 +1647,6 @@ normalize_stage() {
     fontconfig|fc) echo "fontconfig" ;;
     libass|ass) echo "libass" ;;
     libwebp|webp) echo "libwebp" ;;
-    brotli) echo "brotli" ;;
-    libjxl|jxl) echo "libjxl" ;;
     jxrlib|jxr|jpegxr) echo "jxrlib" ;;
     dav1d) echo "dav1d" ;;
     svtav1|svt-av1|svt) echo "svtav1" ;;
@@ -1822,7 +1812,7 @@ FULL_SHADERC_DEP_DIRS=(third_party/abseil_cpp third_party/effcee third_party/gls
 
 full_source_reusable() {
   case "$1" in
-    ffmpeg-source|vmaf|x265|libaom|libjxl|libshaderc|libplacebo) return 0 ;;
+    ffmpeg-source|vmaf|x265|libaom|libshaderc|libplacebo) return 0 ;;
   esac
   # Out-of-tree CMake/Meson recipes can detect changed source/header contents;
   # unverified in-tree autotools/custom builds start from a new independent copy.
@@ -2218,6 +2208,44 @@ is_system_runtime_dll() {
   return 1
 }
 
+# Check import closure without consulting PATH or the compiler's DLL directory.
+full_verify_shared_runtime() {
+  local dir="$1" reader file info dll imports stem
+  local -A shipped=()
+  local -a files=(ffmpeg.exe ffprobe.exe ffplay.exe)
+  local -a matches
+  reader="$(first_tool "$LLVM_MINGW_ROOT/bin/llvm-readobj" llvm-readobj)" || return 1
+  for stem in avcodec avdevice avfilter avformat avutil swresample swscale; do
+    matches=("$dir/$stem"-*.dll)
+    [[ ${#matches[@]} == 1 && ${matches[0]##*/} =~ ^$stem-[0-9]+\.dll$ ]] || return 1
+    file="${matches[0]##*/}"
+    shipped[$file]=1
+    files+=("$file")
+  done
+  for file in "${files[@]}"; do
+    [[ -s "$dir/$file" && -f "$dir/$file" && ! -L "$dir/$file" ]] || return 1
+    info="$("$reader" --coff-imports --coff-exports "$dir/$file")" || return 1
+    grep -qx 'Format: COFF-x86-64' <<< "$info" || return 1
+    imports="$(awk '/^(Delay)?Import \{/{imp=1} /^}/{imp=0} imp && $1=="Name:"{print tolower($2)}' <<< "$info")"
+    while read -r dll; do
+      [[ -n "$dll" ]] || return 1
+      [[ -n "${shipped[$dll]:-}" ]] || is_system_runtime_dll "$dll" || {
+        echo "Unexpected external dependency: $file -> $dll" >&2
+        return 1
+      }
+    done <<< "$imports"
+    if [[ "$file" == *.exe ]]; then
+      grep -Eq '^avutil-[0-9]+\.dll$' <<< "$imports" || return 1
+    else
+      awk -v symbol="${file%%-*}_version" '/^Export \{/{out=1} /^}/{out=0}
+        out && $1=="Name:" && $2==symbol{found=1} END{exit !found}' <<< "$info" || {
+        echo "Missing version export: $file" >&2
+        return 1
+      }
+    fi
+  done
+}
+
 require_wsl_tool() {
   local tool="$1" path
   path="$(type -P "$tool" || true)"
@@ -2227,106 +2255,8 @@ require_wsl_tool() {
   esac
 }
 
-find_runtime_dll() {
-  local dll="$1" dir found
-  local compiler_bin
-  compiler_bin="$(dirname "$CC")"
-  local -a runtime_dirs
-  if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
-    runtime_dirs=("$compiler_bin/../$TARGET/bin" "$compiler_bin/../$TARGET/lib" "$compiler_bin")
-  else
-    runtime_dirs=("$LLVM_MINGW_ROOT/bin" "$LLVM_MINGW_ROOT/$TARGET/bin" "$compiler_bin")
-  fi
-  for dir in "$PREFIX/bin" "${runtime_dirs[@]}"; do
-    [[ -d "$dir" ]] || continue
-    found="$(find "$dir" -maxdepth 1 -type f -iname "$dll" -print -quit 2>/dev/null || true)"
-    if [[ -n "$found" ]]; then
-      printf '%s\n' "$found"
-      return 0
-    fi
-  done
-  return 1
-}
-
-full_verify_prefix_runtime_dll() {
-  python3 -I - "$1" "$BUILDROOT/.full-cache/success" "${BUILT_STAGES[@]}" <<'PYFULLDLL'
-import hashlib
-import json
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-if path.is_symlink() or not path.is_file():
-    raise SystemExit(f'Invalid prefix runtime DLL: {path}')
-with path.open('rb') as stream:
-    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-for stage in sys.argv[3:]:
-    record = Path(sys.argv[2]) / (stage + '.json')
-    if record.is_symlink() or not record.is_file():
-        continue
-    value = json.loads(record.read_text()).get('outputs', {}).get(str(path), {}).get('.', {})
-    if value.get('kind') == 'file' and value.get('sha256') == digest and value.get('size') == path.stat().st_size:
-        break
-else:
-    raise SystemExit(f'No verified current dependency stage records this runtime DLL: {path}')
-PYFULLDLL
-}
-
-copy_runtime_dll_closure() {
-  local dst="${1:-$ROOT/full}" dump_tool tmp imports missing changed file dll src
-  mkdir -p "$dst"
-  dump_tool="$(command -v llvm-objdump || command -v "$TARGET-objdump" || command -v objdump || true)"
-  [[ -n "$dump_tool" ]] || { echo "找不到 objdump/llvm-objdump，无法检查 DLL 依赖"; exit 1; }
-
-  tmp="$(mktemp -d)"
-  # ponytail: RETURN trap leaks into later functions under set -u; clean up explicitly.
-  changed=1
-  while [[ "$changed" == "1" ]]; do
-    changed=0
-    : > "$tmp/imports"
-    while IFS= read -r file; do
-      if [[ "$FFBUILD_COMPILE_ONLY" == 1 ]]; then
-        "$dump_tool" -p "$file" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' >> "$tmp/imports" || {
-          echo "无法检查 PE 导入: $file" >&2; return 1;
-        }
-      else
-        "$dump_tool" -p "$file" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' >> "$tmp/imports" || true
-      fi
-    done < <(find "$dst" -type f \( -iname '*.exe' -o -iname '*.dll' \) -print)
-    sort -fu "$tmp/imports" > "$tmp/imports.sorted"
-    while IFS= read -r dll; do
-      [[ -n "$dll" ]] || continue
-      is_system_runtime_dll "$dll" && continue
-      if find "$dst" -maxdepth 1 -type f -iname "$dll" -print -quit | grep -q .; then
-        continue
-      fi
-      if [[ "$FFBUILD_COMPILE_ONLY" == 1 && "${dll,,}" =~ ^(avcodec|avdevice|avfilter|avformat|avutil|swresample|swscale)-[0-9]+\.dll$ ]]; then
-        echo "Newly installed FFmpeg DLL missing from compile-only payload: $dll" >&2
-        return 1
-      fi
-      src="$(find_runtime_dll "$dll" || true)"
-      if [[ -n "$src" ]]; then
-        if [[ "$FFBUILD_COMPILE_ONLY" == 1 && "$src" == "$PREFIX/bin/"* ]]; then
-          full_verify_prefix_runtime_dll "$src" || return 1
-        fi
-        cp -f "$src" "$dst/"
-        "$STRIP" "$dst/$(basename "$src")" 2>/dev/null || true
-        changed=1
-      else
-        printf '%s\n' "$dll" >> "$tmp/missing"
-      fi
-    done < "$tmp/imports.sorted"
-  done
-
-  if [[ -s "$tmp/missing" ]]; then
-    echo "缺少非系统运行时 DLL:" >&2
-    sort -fu "$tmp/missing" >&2
-    exit 1
-  fi
-  rm -rf "$tmp"
-}
-
 full_write_compile_only_record() {
-  python3 -I - "$1" "$2" "$BUILDROOT" "$CUDA_ENABLE" "${CUDA_CLANG:-}" "${CUDA_ARCH:-}" "${CUDA_CLANG_FLAGS:-}" <<'PYFULLCOMPILEONLY'
+  python3 -I - "$1" "$2" "$BUILDROOT" "$CUDA_ENABLE" "${CUDA_CLANG:-}" "${CUDA_ARCH:-}" "${CUDA_CLANG_FLAGS:-}" "$FULL_RECIPES_DIR" <<'PYFULLCOMPILEONLY'
 import hashlib
 import json
 import os
@@ -2345,8 +2275,9 @@ def identity(path):
 
 commit = subprocess.check_output(['git', '-C', str(source), 'rev-parse', '--verify', 'HEAD^{commit}'], text=True).strip()
 artifacts = [identity(path) for path in sorted((output / 'full').iterdir()) if path.is_file() and not path.is_symlink()]
-if not {'ffmpeg.exe', 'ffprobe.exe', 'ffplay.exe'}.issubset({Path(item['path']).name for item in artifacts}):
-    raise SystemExit('Compile-only Full output is missing an executable')
+sys.path.insert(0, sys.argv[8])
+from full_runtime import check_runtime
+check_runtime(Path(item['path']).name for item in artifacts)
 cuda = {}
 if cuda_enabled == '1':
     binary = Path(compiler).resolve(strict=True)
@@ -2419,7 +2350,7 @@ verify_full_ffmpeg_config() {
     CONFIG_LIBVPL CONFIG_AV1_QSV_ENCODER CONFIG_HEVC_QSV_ENCODER
     CONFIG_LIBAOM_AV1_ENCODER CONFIG_LIBSVTAV1_ENCODER CONFIG_LIBVVENC CONFIG_LIBVVENC_ENCODER
     CONFIG_LIBX264_ENCODER CONFIG_LIBX264RGB_ENCODER CONFIG_LIBX265_ENCODER
-    CONFIG_LIBVMAF_FILTER CONFIG_LIBJXL_DECODER CONFIG_LIBJXL_ANIM_DECODER
+    CONFIG_LIBVMAF_FILTER
     CONFIG_LIBJXR CONFIG_LIBJXR_DECODER CONFIG_IMAGE2_DEMUXER CONFIG_IMAGE_JPEGXR_PIPE_DEMUXER
     CONFIG_LIBVPX_VP8_DECODER CONFIG_LIBVPX_VP9_DECODER
     CONFIG_AMF CONFIG_HEVC_AMF_ENCODER CONFIG_AV1_AMF_ENCODER CONFIG_H264_AMF_DECODER
@@ -2763,6 +2694,8 @@ for path in sorted(pcdir.glob('*.pc')):
     if path.name in {'srt.pc', 'haisrt.pc'}:
         for name in ('mbedtls', 'mbedcrypto', 'mbedx509'):
             text = text.replace(str(prefix / ('lib/lib' + name + '.a')), '-l' + name)
+    if path.name == 'shaderc.pc':
+        text = text.replace('-lshaderc_shared', '-lshaderc_combined')
     if path.name == 'mbedcrypto.pc':
         text = field(text, 'Libs.private', '-lbcrypt')
     if path.name == 'libchromaprint.pc' and 'CHROMAPRINT_NODLL' not in text:
@@ -2793,7 +2726,6 @@ full_stage_dependencies() {
     harfbuzz) printf '%s\n' freetype ;;
     fontconfig) printf '%s\n' freetype expat libiconv ;;
     libass) printf '%s\n' freetype harfbuzz fribidi fontconfig ;;
-    libjxl) printf '%s\n' brotli ;;
     libplacebo) printf '%s\n' libshaderc vulkan-headers lcms2 ;;
     vmaf) printf '%s\n' zimg ;;
     ffmpeg)
@@ -2848,8 +2780,6 @@ full_stage_outputs() (
     fontconfig) lib=fontconfig; pc=fontconfig; header=fontconfig ;;
     libass) lib=ass; pc=libass; header=ass ;;
     libwebp) lib=webp; pc=libwebp; header=webp; optional+=("$PREFIX/lib/"libwebp*.a "$PREFIX/lib/"libsharpyuv.a "$PREFIX/lib/pkgconfig/"libwebp*.pc "$PREFIX/lib/pkgconfig/libsharpyuv.pc") ;;
-    brotli) lib=brotlidec; pc=libbrotlidec; header=brotli; outputs+=("$PREFIX/lib/libbrotlicommon.a" "$PREFIX/lib/pkgconfig/libbrotlicommon.pc") ;;
-    libjxl) lib=jxl; pc=libjxl; header=jxl; outputs+=("$PREFIX/lib/libjxl_threads.a" "$PREFIX/lib/pkgconfig/libjxl_threads.pc"); optional+=("$PREFIX/lib/"libjxl*.a "$PREFIX/lib/libhwy.a" "$PREFIX/include/hwy" "$PREFIX/lib/pkgconfig/"libjxl*.pc "$PREFIX/lib/pkgconfig/libhwy.pc") ;;
     jxrlib) lib=jxrglue; pc=libjxr; header=jxrlib; outputs+=("$PREFIX/lib/libjpegxr.a") ;;
     dav1d) lib=dav1d; pc=dav1d; header=dav1d ;;
     svtav1) lib=SvtAv1Enc; pc=SvtAv1Enc; header=svt-av1 ;;
@@ -2867,7 +2797,7 @@ full_stage_outputs() (
         compile_output="$(full_compile_output_path)" || return 1
         outputs+=("$BUILDROOT/.full-cache/compile-only-full.json" "$compile_output")
       else
-      python3 -I - "$ROOT/full" <<'PYFULLOUTPUTS'
+      python3 -I - "$ROOT/full" "$FULL_RECIPES_DIR" <<'PYFULLOUTPUTS'
 import hashlib
 import json
 from pathlib import Path
@@ -2880,7 +2810,8 @@ if manifest.is_symlink():
 value = json.loads(manifest.read_text())
 if value.get('schema') != 1 or value.get('variant') != 'full' or not value.get('artifacts'):
     raise SystemExit('invalid Full artifact manifest')
-required = {'ffmpeg.exe', 'ffprobe.exe', 'ffplay.exe'}
+sys.path.insert(0, sys.argv[2])
+from full_runtime import check_runtime
 seen = set()
 for item in value['artifacts']:
     name = item['path']
@@ -2893,15 +2824,9 @@ for item in value['artifacts']:
     if path.stat().st_size != item['size'] or hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
         raise SystemExit('changed Full artifact: ' + name)
     sys.stdout.buffer.write(str(path).encode() + b'\0')
-if not required.issubset(seen):
-    raise SystemExit('Full manifest omits an executable')
+check_runtime(seen)
 sys.stdout.buffer.write(str(manifest).encode() + b'\0')
 PYFULLOUTPUTS
-      outputs+=("$PREFIX/bin/ffmpeg.exe" "$PREFIX/bin/ffprobe.exe" "$PREFIX/bin/ffplay.exe")
-      optional+=("$PREFIX/bin/"{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}-*.dll
-        "$PREFIX/lib/"lib{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}.dll.a
-        "$PREFIX/include/"lib{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}
-        "$PREFIX/lib/pkgconfig/"lib{avcodec,avdevice,avfilter,avformat,avutil,swresample,swscale}.pc)
       fi ;;
     *) echo "No verified output contract for Full stage: $name" >&2; exit 1 ;;
   esac
@@ -2909,7 +2834,9 @@ PYFULLOUTPUTS
   [[ -z "$pc" ]] || outputs+=("$PREFIX/lib/pkgconfig/$pc.pc")
   [[ -z "$header" ]] || outputs+=("$PREFIX/include/$header")
   for path in "${optional[@]}"; do [[ ! -e "$path" && ! -L "$path" ]] || outputs+=("$path"); done
-  printf '%s\0' "${outputs[@]}"
+  # The checked FFmpeg branch already streamed its manifest paths. printf
+  # with no arguments emits one empty item, which Path('') resolves to cwd.
+  if (( ${#outputs[@]} )); then printf '%s\0' "${outputs[@]}"; fi
   log="$BUILDROOT/.full-cache/directories/$name.list"
   if [[ -f "$log" ]]; then
     python3 -I - "$PREFIX" "$log" <<'PYINSTALLEDOUTPUTS'
@@ -2961,7 +2888,7 @@ full_source_recipe() {
 
 full_stage_external_key() {
   case "$1" in
-    vmaf|brotli|libjxl) ffbuild_cache_tree_key "$SCRIPT_DIR/../lib/feature_policy.py" ;;
+    vmaf) ffbuild_cache_tree_key "$SCRIPT_DIR/../lib/feature_policy.py" ;;
     jxrlib) ffbuild_cache_tree_key "$FULL_RECIPES_DIR/jxrlib.cmake" ;;
     libiconv)
       local source version
@@ -3004,7 +2931,7 @@ full_run_stage_locked() {
   if [[ "$name" == ffmpeg ]]; then
     ensure_host_glslc
     patches="$(ffbuild_cache_tree_key "$ROOT/shared-patches" "$SCRIPT_DIR/../lib/feature_policy.py" \
-      "$FULL_RECIPES_DIR/libjxr-decoder.patch" "$FULL_RECIPES_DIR/libjxrdec.c")" || return 1
+      "$FULL_RECIPES_DIR/libjxr-decoder.patch" "$FULL_RECIPES_DIR/libjxrdec.c" "$FULL_RECIPES_DIR/full_runtime.py")" || return 1
     host_key="$(ffbuild_cache_tree_key "$HOST_TOOLS/.full-glslc-cache.json" "$HOST_TOOLS/bin/glslc")" || return 1
     if [[ "$CUDA_ENABLE" == 1 ]]; then
       setup_cuda || return 1
@@ -3128,7 +3055,7 @@ write_full_manifest() {
   manifest_args+=(--validate "Native AVS1 decoders included; external AVS2/3 codecs and AVS encoders remain disabled; Audio Vivid/AV3A is unavailable")
   manifest_args+=(--validate "FFmpeg mainline HEVC decoding includes ITU-T T.35 HDR Vivid frame metadata parsing; HDR Vivid generation/encoding is unavailable")
   if [[ "$ffmpeg_built" == "1" ]]; then
-    manifest_args+=(--validate "FFmpeg stage configured, linked, and its runtime DLL closure was checked")
+    manifest_args+=(--validate "Verified x64 programs, seven versioned FFmpeg DLL exports and runtime imports")
     manifest_args+=(--validate "Static libjxr JPEG XR decoder is registered; no JPEG XR encoder")
     manifest_args+=(--validate "VVenC encoded 10-bit 4:2:0 VVC successfully")
   else
@@ -3381,10 +3308,10 @@ full_run_build_locked() {
     echo "成功编译了: $list_str"
   elif [[ -n "$START_STAGE" ]]; then
     echo "从 $START_STAGE 起的构建阶段已完成"
-    echo "最终输出: $ROOT/full/ffmpeg.exe, $ROOT/full/ffprobe.exe, $ROOT/full/ffplay.exe"
+    echo "最终输出: $ROOT/full/{ffmpeg.exe,ffprobe.exe,ffplay.exe,av*-*.dll,sw*-*.dll}"
   else
     echo "构建完成"
-    echo "最终输出: $ROOT/full/ffmpeg.exe, $ROOT/full/ffprobe.exe, $ROOT/full/ffplay.exe"
+    echo "最终输出: $ROOT/full/{ffmpeg.exe,ffprobe.exe,ffplay.exe,av*-*.dll,sw*-*.dll}"
   fi
   echo "============================================================"
 }

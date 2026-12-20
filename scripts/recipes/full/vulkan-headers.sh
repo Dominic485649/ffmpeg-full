@@ -16,6 +16,9 @@ EOF
       "$DLLTOOL" -d "$PREFIX/lib/vulkan-1.def" -l "$PREFIX/lib/libvulkan-1.dll.a" -D vulkan-1.dll
       cp -f "$PREFIX/lib/libvulkan-1.dll.a" "$PREFIX/lib/libvulkan.dll.a"
 
+      # The static link mode only searches .a, including driver import libraries.
+      cp -f "$PREFIX/lib/libvulkan-1.dll.a" "$PREFIX/lib/libvulkan-1.a"
+      cp -f "$PREFIX/lib/libvulkan-1.dll.a" "$PREFIX/lib/libvulkan.a"
       cat > "$PREFIX/lib/pkgconfig/vulkan.pc" <<EOF
 prefix=$PREFIX
 exec_prefix=\${prefix}

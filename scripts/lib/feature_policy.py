@@ -25,7 +25,7 @@ REMOVED_LIBRARIES = (
     'LIBARIBCAPTION', 'LIBOPENMPT', 'LIBSPEEX', 'LIBTWOLAME', 'LIBZVBI',
     'LIBGSM', 'LIBOPENCORE_AMRNB', 'LIBOPENCORE_AMRWB', 'LIBVO_AMRWBENC',
     'VAPOURSYNTH', 'OPENCL', 'DXVA2', 'SWSCALE_VULKAN',
-    'LIBVORBIS', 'LIBTHEORA',
+    'LIBVORBIS', 'LIBTHEORA', 'LIBJXL',
 )
 REMOVED_ENCODERS = (
     'mp2', 'mp2fixed', 'h264_amf', 'libvpx_vp8', 'libvpx_vp9', 'vp9_qsv',
@@ -33,7 +33,7 @@ REMOVED_ENCODERS = (
 )
 REMOVED_DECODERS = (
     'mp2', 'mp2float', 'speex', 'gsm', 'gsm_ms', 'amrnb', 'amrwb',
-    'vorbis', 'libvorbis', 'theora', 'libaom_av1',
+    'vorbis', 'libvorbis', 'theora', 'libaom_av1', 'libjxl', 'libjxl_anim',
 )
 REMOVED_FILTERS = (
     'bm3d', 'libvmaf_cuda',
@@ -266,107 +266,12 @@ def prune_vmaf(source):
     print(f'VMAF model policy: default v0 + 16 v1 models; removed {len(removed)} staged legacy files')
 
 
-def patch_source_files(source, label, changes, required, forbidden):
-    """Validate every hunk before changing any staged build definition."""
-    source = Path(source)
-    marker = '# ffbuild: ' + label
-    prepared = []
-    for relative, edits in changes.items():
-        path = regular(source / relative)
-        text = path.read_text()
-        patched = marker in text
-        if patched and text.count(marker) != 1:
-            raise ValueError(f'{label}: duplicate policy marker in {relative}')
-        for old, new, count in edits:
-            if patched:
-                if old in text or (new and text.count(new) < count):
-                    raise ValueError(f'{label}: partial or changed patch in {relative}')
-            else:
-                if text.count(old) != count:
-                    raise ValueError(f'{label}: unknown upstream layout in {relative}')
-                text = text.replace(old, new)
-        if not patched:
-            text = marker + '\n' + text
-        if any(token not in text for token in required.get(relative, ())):
-            raise ValueError(f'{label}: required decoder support missing in {relative}')
-        if any(token in text for token in forbidden.get(relative, ())):
-            raise ValueError(f'{label}: encoder dependency remains in {relative}')
-        prepared.append((path, text))
-    for path, text in prepared:
-        replace_file(path, text)
-    print('Verified staged ' + label)
-
-
-def patch_brotli(source):
-    path = 'CMakeLists.txt'
-    changes = {path: (
-        ('brotlienc brotlidec brotlicommon', 'brotlidec brotlicommon', 3),
-        ('brotlienc-static brotlidec-static brotlicommon-static',
-         'brotlidec-static brotlicommon-static', 1),
-        ('file(GLOB_RECURSE BROTLI_ENC_SOURCES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} c/enc/*.c)\n', '', 1),
-        ('add_library(brotlienc ${BROTLI_ENC_SOURCES})\n', '', 1),
-        ('  add_library(brotlienc-static STATIC ${BROTLI_ENC_SOURCES})\n', '', 1),
-        ('target_link_libraries(brotlienc brotlicommon)\n', '', 1),
-        ('transform_pc_file("scripts/libbrotlienc.pc.in" "${CMAKE_CURRENT_BINARY_DIR}/libbrotlienc.pc" "${BROTLI_VERSION}")\n', '', 1),
-        ('  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libbrotlienc.pc"\n'
-         '    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig")\n', '', 1),
-    )}
-    patch_source_files(source, 'Brotli decoder/common only', changes,
-                       {path: ('add_library(brotlidec ', 'add_library(brotlicommon ')},
-                       {path: ('brotlienc', 'BROTLI_ENC_SOURCES')})
-
-
-def patch_jxl(source):
-    library = 'lib/jxl.cmake'
-    finder = 'cmake/FindBrotli.cmake'
-    changes = {
-        library: (
-            ('  brotlienc\n', '', 1),
-            ('# Object library. This is used to hold the set of objects and properties.\n'
-             'add_library(jxl_enc-obj OBJECT ${JPEGXL_INTERNAL_ENC_SOURCES})\n'
-             'target_compile_options(jxl_enc-obj PRIVATE ${JPEGXL_INTERNAL_FLAGS})\n'
-             'target_compile_options(jxl_enc-obj PUBLIC ${JPEGXL_COVERAGE_FLAGS})\n'
-             'set_property(TARGET jxl_enc-obj PROPERTY POSITION_INDEPENDENT_CODE ON)\n'
-             'target_include_directories(jxl_enc-obj BEFORE PUBLIC\n'
-             '  ${PROJECT_SOURCE_DIR}\n'
-             '  ${JXL_HWY_INCLUDE_DIRS}\n'
-             '  $<TARGET_PROPERTY:brotlicommon,INTERFACE_INCLUDE_DIRECTORIES>\n'
-             ')\n'
-             'target_compile_definitions(jxl_enc-obj PUBLIC\n'
-             '  ${OBJ_COMPILE_DEFINITIONS}\n'
-             ')\n'
-             'target_link_libraries(jxl_enc-obj PUBLIC jxl_base)\n', '', 1),
-            ('set_target_properties(jxl_enc-obj PROPERTIES\n'
-             '  CXX_VISIBILITY_PRESET hidden\n'
-             '  VISIBILITY_INLINES_HIDDEN 1\n'
-             '  DEFINE_SYMBOL JXL_INTERNAL_LIBRARY_BUILD\n'
-             ')\n', '', 1),
-            ('  $<TARGET_OBJECTS:jxl_enc-obj>\n', '', 1),
-            ('"libhwy libbrotlienc libbrotlidec libjxl_cms"',
-             '"libhwy libbrotlidec libjxl_cms"', 1),
-        ),
-        finder: (
-            ('set(brlibs brotlicommon brotlienc brotlidec)',
-             'set(brlibs brotlicommon brotlidec)', 1),
-            ('if (BROTLICOMMON_FOUND AND BROTLIENC_FOUND AND BROTLIDEC_FOUND)',
-             'if (BROTLICOMMON_FOUND AND BROTLIDEC_FOUND)', 1),
-            ('    BROTLIENC_LIBRARY\n', '', 1),
-            ('  BROTLIENC_LIBRARY\n', '', 1),
-            ('${BROTLICOMMON_LIBRARY} ${BROTLIENC_LIBRARY} ${BROTLIDEC_LIBRARY}',
-             '${BROTLICOMMON_LIBRARY} ${BROTLIDEC_LIBRARY}', 1),
-        ),
-    }
-    patch_source_files(source, 'JPEG XL decoder only', changes,
-                       {library: ('add_library(jxl_dec-obj ', 'target_link_libraries(jxl PUBLIC jxl_cms)')},
-                       {library: ('jxl_enc-obj', 'brotlienc'), finder: ('BROTLIENC', 'brotlienc')})
-
-
 def main():
     if sys.argv[1:] == ['models']:
         print(json.dumps(MODELS))
         return
     if len(sys.argv) != 3:
-        raise ValueError('usage: feature_policy.py {ffmpeg-flags|ffmpeg-full-flags|ffmpeg-source|ffmpeg-restricted-cli|check-config|x264|x265|amf|vmaf|brotli|jxl} PATH; or models')
+        raise ValueError('usage: feature_policy.py {ffmpeg-flags|ffmpeg-full-flags|ffmpeg-source|ffmpeg-restricted-cli|check-config|x264|x265|amf|vmaf} PATH; or models')
     mode, path = sys.argv[1:]
     if mode in {'ffmpeg-flags', 'ffmpeg-full-flags'}:
         configure_flags(path, full=mode == 'ffmpeg-full-flags')
@@ -384,10 +289,6 @@ def main():
         patch_amf(path)
     elif mode == 'vmaf':
         prune_vmaf(path)
-    elif mode == 'brotli':
-        patch_brotli(path)
-    elif mode == 'jxl':
-        patch_jxl(path)
     else:
         raise ValueError('unknown feature policy command: ' + mode)
 

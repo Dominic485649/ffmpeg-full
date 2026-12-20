@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -240,7 +241,7 @@ def main() -> int:
 
     config = {}
     if args.ffmpeg_built == "1" and args.config_mak.is_file():
-        wanted = ("CONFIG_GPL", "CONFIG_VERSION3", "CONFIG_GPLV3", "CONFIG_NONFREE",
+        wanted = ("CONFIG_SHARED", "CONFIG_STATIC", "CONFIG_GPL", "CONFIG_VERSION3", "CONFIG_GPLV3", "CONFIG_NONFREE",
                   "CONFIG_CUDA_LLVM", "CONFIG_CUDA_NVCC", "CONFIG_SCALE_CUDA_FILTER",
                   "CONFIG_LIBFDK_AAC", "CONFIG_LIBFDK_XHE_AAC",
                   "CONFIG_VPP_AMF_FILTER", "CONFIG_SR_AMF_FILTER", "CONFIG_FRC_AMF_FILTER",
@@ -254,7 +255,13 @@ def main() -> int:
         config = {key: "yes" if f"{key}=yes" in lines else "no" for key in wanted}
 
     artifacts = []
-    for path in sorted(args.artifact_dir.iterdir()) if args.artifact_dir.is_dir() else []:
+    if args.build_name in {"full", "full-compile-only"}:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/recipes/full"))
+        from full_runtime import runtime_files
+        paths = runtime_files(args.artifact_dir) if args.ffmpeg_built == "1" else []
+    else:
+        paths = sorted(args.artifact_dir.iterdir()) if args.artifact_dir.is_dir() else []
+    for path in paths:
         if path.is_file() and path.suffix.lower() in {".exe", ".dll", ".7z"}:
             artifacts.append({
                 "path": str(path),

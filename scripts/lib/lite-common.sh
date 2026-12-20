@@ -131,6 +131,8 @@ def independent_git(source, target, history):
     if os.path.lexists(target / '.git'):
         retained = history / ('retained.' + next(tempfile._get_candidate_names()))
         os.replace(target / '.git', retained)
+        if os.environ.get('FFBUILD_FIXED_CACHE') == '1' and retained.is_dir() and not retained.is_symlink():
+            shutil.rmtree(retained)
     os.replace(temporary / '.git', target / '.git')
     temporary.rmdir()  # Only an empty temporary container, never an existing tree.
 
@@ -228,6 +230,10 @@ def stage_source(source, candidate, current, previous, reuse, build, history):
             raise ValueError('untrusted staged source path')
         if old['abi'] != current['abi']:
             raise ValueError('source layout or ABI changed during staging')
+    elif os.environ.get('FFBUILD_FIXED_CACHE') == '1':
+        if candidate.is_symlink() or not candidate.is_dir() or any(candidate.iterdir()):
+            raise ValueError('fixed Lite staging must start empty')
+        stage = candidate
     elif not os.path.lexists(candidate):
         candidate.mkdir()
         stage = candidate
@@ -519,6 +525,7 @@ lite_with_shared_dependencies() {
   key="$(lite_shared_toolchain_key "$shared_path")" || return 1
   [[ "$key" =~ ^[0-9a-f]{64}$ ]] || return 1
   base="$ROOT/build_shared_deps/$key"
+  if [[ "${FFBUILD_FIXED_CACHE:-0}" == 1 ]]; then base="$ROOT/build_shared_deps/current"; fi
   [[ "$(realpath -m -- "$base")" == "$base" ]] || {
     echo "refusing a redirected Lite dependency pool: $base" >&2; return 1;
   }
@@ -722,7 +729,11 @@ lite_run_stage_cached() {
   local stage_label="$source_name"
   [[ "$domain" != host ]] || stage_label=libshaderc-host
   ffbuild_assert_staging_path "$BUILDROOT" "$BUILDROOT/_src/$stage_label" "$source" || return 1
-  path="$(lite_cache_python stage "$source" "$BUILDROOT/_src/$stage_label" "$pending" "$state" \
+  local candidate="$BUILDROOT/_src/$stage_label"
+  if [[ "${FFBUILD_FIXED_CACHE:-0}" == 1 && "$reuse" == 0 ]]; then
+    candidate="$(ffbuild_cache__python lite-fixed "$candidate" "$source")" || return 1
+  fi
+  path="$(lite_cache_python stage "$source" "$candidate" "$pending" "$state" \
     "$reuse" "$old_build" "$(lite_cache_root)/retained-git")" || return 1
   compat="$(ffbuild_cache_hash "$config" "$abi" "$path")" || return 1
   if (( ! reuse )); then compat="$(ffbuild_cache_hash "$compat" "$pending")" || return 1; fi
@@ -750,7 +761,7 @@ lite_run_stage_cached() {
   if (( previous_valid )) && [[ "$config" == "$(lite_state_get "$name" config)" ]]; then
     LITE_DEPENDENCIES_CHANGED=0
   fi
-  echo "===> $name ($status; preserved prior trees)"
+  echo "===> $name ($status)"
   if [[ "$name" == host-glslc ]]; then
     build_host_glslc_from_source "$path" || return 1
   else

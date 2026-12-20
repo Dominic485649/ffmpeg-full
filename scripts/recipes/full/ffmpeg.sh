@@ -23,6 +23,17 @@
       python3 -I "$SCRIPT_DIR/../lib/feature_policy.py" ffmpeg-source "$ff_stage" || return 1
       python3 -I "$SCRIPT_DIR/../lib/feature_policy.py" x264 "$ff_stage" || return 1
       python3 -I "$SCRIPT_DIR/../lib/feature_policy.py" x265 "$ff_stage" || return 1
+      # The upstream VVenC callback sends warnings to stdout even when that
+      # stream carries muxed data. Keep diagnostics on FFmpeg's logging path.
+      local vvenc_wrapper="$ff_stage/libavcodec/libvvenc.c"
+      [[ -f "$vvenc_wrapper" && ! -L "$vvenc_wrapper" ]] || return 1
+      if grep -Fq 'vfprintf(level == 1 ? stderr : stdout, fmt, args);' "$vvenc_wrapper"; then
+        sed -i 's/vfprintf(level == 1 ? stderr : stdout, fmt, args);/av_vlog(NULL, level == VVENC_ERROR ? AV_LOG_ERROR : level == VVENC_WARNING ? AV_LOG_WARNING : AV_LOG_INFO, fmt, args);/' "$vvenc_wrapper"
+      fi
+      if grep -wq stdout "$vvenc_wrapper"; then
+        echo 'Review VVenC logging before using stdout for encoded data' >&2
+        return 1
+      fi
       patch_ffmpeg_libplacebo_vulkan_import "$ff_stage"
       patch_ffmpeg_cxx_runtime "$ff_stage"
       pushd "$ff_stage" >/dev/null
@@ -157,6 +168,12 @@
         # ponytail: librist uses mingw clock_gettime inline, which resolves to winpthread clock_gettime64.
         extra_libs+=" -lpthread"
       fi
+      # Use the static shader compiler for both libplacebo and ffplay.
+      [[ -s "$PREFIX/lib/libshaderc_combined.a" ]] &&
+        "$PKG_CONFIG" --static --libs shaderc | grep -w -- '-lshaderc_combined' >/dev/null || {
+          echo 'Rebuild libshaderc with the static combined library' >&2
+          return 1
+        }
       local cuda_flags=()
 
       if [[ "$CUDA_ENABLE" == "1" ]]; then
@@ -244,7 +261,6 @@
         --enable-libfribidi \
         --enable-libzimg \
         --enable-libwebp \
-        --enable-libjxl \
         --enable-libjxr \
         --enable-decoder=libjxr \
         --enable-libdav1d \
@@ -303,90 +319,45 @@
         --enable-encoder=aac \
         "${policy_flags[@]}"
 
-      if [[ "$TOOLCHAIN_FLAVOR" == gcc16-mingw ]]; then
-        # g++ adds libstdc++ after the LTO inputs. Earlier explicit imports
-        # can conflict with the C++ library definitions in those inputs.
-        sed -Ei '/^EXTRALIBS(-[[:alnum:]_]+)?=/ {
-          :remove_stdlib
-          s/(=|[[:blank:]])-lstdc\+\+([[:blank:]]|$)/\1\2/g
-          t remove_stdlib
-        }' ffbuild/config.mak || return 1
-      fi
       verify_full_ffmpeg_config ffbuild/config.mak "$ff_stage"
       if ! grep -qx 'HAVE_LIBVMAF_PICTURE_CONVERT=yes' ffbuild/config.mak; then
         echo 'Upstream VMAF color support was not enabled; rebuild libvmaf with conversion support' >&2
         return 1
       fi
-      make -j"$FFMPEG_JOBS"
-      local avfilter_import_lib="$ff_stage/libavfilter/libavfilter.dll.a"
-      [[ -f "$avfilter_import_lib" ]] || {
-        echo "找不到 libavfilter 导入库，无法验证 libplacebo 导出边界" >&2
-        exit 1
-      }
-      local llvm_nm leaked_placebo_symbols
-      llvm_nm="$(first_tool "$LLVM_MINGW_ROOT/bin/llvm-nm" llvm-nm)"
-      leaked_placebo_symbols="$("$llvm_nm" "$avfilter_import_lib" | awk '$NF ~ /^pl_[[:alnum:]_]+$/ { print $NF }')"
-      [[ -z "$leaked_placebo_symbols" ]] || {
-        printf 'libavfilter 导入库仍导出 libplacebo 符号:\n%s\n' "$leaked_placebo_symbols" >&2
-        exit 1
-      }
+      # Use import archives only for FFmpeg's own shared libraries. Let the
+      # C++ driver place its static runtime after the objects, including LTO.
+      sed -i -E '/^EXTRALIBS[^=]*=/s/-(lstdc\+\+|lgcc_s)([[:space:]]|$)/ /g' ffbuild/config.mak || return 1
+      printf '\nLD_LIB=-l:lib%%.dll.a\nLDFLAGS+=-static\n' >> ffbuild/config.mak || return 1
+      make -j"$FFMPEG_JOBS" || return 1
+      local payload_root payload executable
       if [[ "$FFBUILD_COMPILE_ONLY" == 1 ]]; then
-        local compile_root install_root install_bin payload executable dll lib_name found
-        compile_root="$(mktemp -d "$BUILDROOT/compile-only-full.XXXXXXXX")" || return 1
-        install_root="$compile_root/install"
-        payload="$compile_root/full"
-        mkdir -p "$install_root" "$payload" || return 1
-        make DESTDIR="$install_root" install || return 1
-        install_bin="$install_root$PREFIX/bin"
-        for executable in ffmpeg.exe ffprobe.exe ffplay.exe; do
-          [[ -s "$install_bin/$executable" && ! -L "$install_bin/$executable" ]] || {
-            echo "Missing freshly installed Full executable: $executable" >&2
-            return 1
-          }
-          cp -p "$install_bin/$executable" "$payload/$executable" || return 1
-          "$STRIP" "$payload/$executable" || return 1
-        done
-        for lib_name in avcodec avdevice avfilter avformat avutil swresample swscale; do
-          found=0
-          while IFS= read -r -d '' dll; do
-            cp -p "$dll" "$payload/" || return 1
-            "$STRIP" "$payload/$(basename "$dll")" || return 1
-            found=1
-          done < <(find "$install_bin" -maxdepth 1 -type f -iname "$lib_name-*.dll" -print0)
-          [[ "$found" == 1 ]] || { echo "Missing freshly installed FFmpeg DLL: $lib_name" >&2; return 1; }
-        done
+        payload_root="$(mktemp -d "$BUILDROOT/compile-only-full.XXXXXXXX")" || return 1
+      else
+        payload_root="$(mktemp -d "$BUILDROOT/.full-output.XXXXXXXX")" || return 1
+      fi
+      payload="$payload_root/full"
+      mkdir "$payload" || return 1
+      local file
+      for file in ffmpeg.exe ffprobe.exe ffplay.exe libav*/av*-[0-9]*.dll libsw*/sw*-[0-9]*.dll; do
+        "$STRIP" -o "$payload/${file##*/}" "$file" || return 1
+      done
+      full_verify_shared_runtime "$payload" || return 1
+      if [[ "$FFBUILD_COMPILE_ONLY" == 1 ]]; then
         if [[ "$CUDA_ENABLE" == 1 ]]; then
           grep -Fxq "NVCC=$CUDA_CLANG" ffbuild/config.mak || { echo 'Unexpected CUDA device compiler' >&2; return 1; }
           grep -Fq -- "--cuda-gpu-arch=$CUDA_ARCH" ffbuild/config.mak || { echo 'CUDA architecture missing from config' >&2; return 1; }
           [[ -s libavfilter/vf_scale_cuda.ptx.o ]] || { echo 'CUDA scale PTX object missing' >&2; return 1; }
         fi
-        copy_runtime_dll_closure "$payload" || return 1
-        cp -p ffbuild/config.mak "$compile_root/config.mak" || return 1
-        cp -p ffbuild/config.log "$compile_root/config.log" || return 1
-        cp -p config.h "$compile_root/config.h" || return 1
-        full_write_compile_only_record "$compile_root" "$ff_stage" || return 1
+        cp -p ffbuild/config.mak ffbuild/config.log config.h "$payload_root/" || return 1
+        full_write_compile_only_record "$payload_root" "$ff_stage" || return 1
         popd >/dev/null || return 1
         return 0
       fi
-      make install
-      # Stage the exact packaged runtime before executing the Windows binaries.
-
-      # Assemble only the newly installed executables and their runtime DLL
-      # closure. Never scan/delete old full/ binaries or user plugins. Failed
-      # validation leaves both the old distribution and this candidate intact.
-      local payload_root payload executable
-      payload_root="$(mktemp -d "$BUILDROOT/.full-output.XXXXXXXX")"
-      payload="$payload_root/full"
-      mkdir "$payload"
-      for executable in ffmpeg.exe ffprobe.exe ffplay.exe; do
-        [[ -f "$PREFIX/bin/$executable" && ! -L "$PREFIX/bin/$executable" ]] || {
-          echo "Missing installed Full executable: $executable" >&2
-          exit 1
-        }
-        cp -p "$PREFIX/bin/$executable" "$payload/$executable"
-        "$STRIP" "$payload/$executable" || true
+      local banner
+      for executable in ffmpeg ffprobe ffplay; do
+        banner="$("$payload/$executable.exe" -version)" || return 1
+        [[ "$banner" == "$executable version "* ]] || { echo "Wrong CLI entry: $executable" >&2; return 1; }
       done
-      copy_runtime_dll_closure "$payload"
       local jxr_decoders jxr_encoders
       jxr_decoders="$("$payload/ffmpeg.exe" -hide_banner -decoders)"
       jxr_encoders="$("$payload/ffmpeg.exe" -hide_banner -encoders)"
@@ -412,7 +383,7 @@
         echo "Cannot certify the installed VMAF source; rebuild the Full vmaf stage first" >&2
         exit 1
       }
-      python3 -I - "$payload" "$ROOT/full" "$ROOT/logs/full-output-backups" "$ff_stage" "$vmaf_stage" <<'PYFULLINSTALL'
+      python3 -I - "$payload" "$ROOT/full" "$ROOT/logs/full-output-backups" "$ff_stage" "$vmaf_stage" "$FULL_RECIPES_DIR" <<'PYFULLINSTALL'
 import hashlib
 import json
 import os
@@ -423,7 +394,9 @@ import subprocess
 import sys
 import tempfile
 
-payload, output, backup_root, ffmpeg_source, vmaf_source = map(Path, sys.argv[1:])
+payload, output, backup_root, ffmpeg_source, vmaf_source = map(Path, sys.argv[1:6])
+sys.path.insert(0, sys.argv[6])
+from full_runtime import DLL, check_runtime
 
 
 def source_commit(source, label):
@@ -457,8 +430,7 @@ if not files or any(path.is_symlink() or not path.is_file() or path.stat().st_si
     raise SystemExit("Full payload must contain only nonempty regular top-level EXE/DLL files with safe basenames")
 if len({path.name.casefold() for path in files}) != len(files):
     raise SystemExit("Full payload has case-insensitive filename collisions")
-if not {"ffmpeg.exe", "ffprobe.exe", "ffplay.exe"}.issubset({path.name for path in files}):
-    raise SystemExit("Full payload is missing a required executable")
+check_runtime(path.name for path in files)
 
 
 def digest(path):
@@ -472,7 +444,23 @@ existing = {}
 for path in output.iterdir():
     existing.setdefault(path.name.casefold(), []).append(path.name)
 names = [path.name for path in files] + [manifest_name]
-for name in names:
+# Only retire previously certified libraries with unchanged contents.
+obsolete = []
+previous = output / manifest_name
+if previous.is_file():
+    try:
+        old = json.loads(previous.read_text(encoding="utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        old = {}
+    if isinstance(old, dict) and old.get("schema") == 1 and old.get("variant") == "full":
+        for item in old["artifacts"]:
+            name = item["path"]
+            if name in names or not (name == "libffmpeg.dll" or DLL.fullmatch(name)):
+                continue
+            path = output / name
+            if path.is_file() and not path.is_symlink() and digest(path) == item["sha256"]:
+                obsolete.append(name)
+for name in names + obsolete:
     target = output / name
     if target.is_symlink() or (target.exists() and not target.is_file()):
         raise SystemExit(f"Refusing a non-regular Full output target: {target}")
@@ -485,6 +473,7 @@ if os.environ.get("FFBUILD_BACKUP_PRODUCTS", "1") != "0":
     backup = Path(tempfile.mkdtemp(prefix="run-", dir=backup_root))
 pending = Path(tempfile.mkdtemp(prefix=".full-install-", dir=output.parent))
 installed = []
+retired = []
 try:
     # Prepare and verify every new file before replacing the first old one.
     for source, record in zip(files, records):
@@ -495,16 +484,20 @@ try:
         dict(schema=1, variant="full", artifacts=records,
              ffmpeg_commit=ffmpeg_commit, vmaf_commit=vmaf_commit), indent=2) + "\n", encoding="utf-8")
     if backup is not None:
-        for name in names:
+        for name in names + obsolete:
             if (output / name).exists():
                 shutil.copy2(output / name, backup / name)
     # Never leave an old completion certificate over partly replaced binaries.
     (output / manifest_name).unlink(missing_ok=True)
+    for name in obsolete:
+        os.replace(output / name, pending / name)
+        retired.append(name)
     for name in names:  # The manifest is intentionally last.
         os.replace(pending / name, output / name)
         installed.append(name)
 except BaseException:
-    # Rollback is possible only when backups were explicitly enabled.
+    for name in retired:
+        os.replace(pending / name, output / name)
     if backup is not None:
         for name in reversed(installed):
             if (backup / name).exists():
@@ -519,7 +512,10 @@ except BaseException:
     print(f"Full output update failed; backups={backup}, pending={pending}", file=sys.stderr)
     raise
 else:
+    for name in retired:
+        (pending / name).unlink()
     pending.rmdir()
     print(f"Full output manifest: {output / manifest_name}; previous files: {backup}")
 PYFULLINSTALL
+      ffbuild_remove_generated_tree "$payload_root" || return 1
       popd >/dev/null

@@ -162,6 +162,33 @@ def record_hit(path, key):
             return False
     return True
 
+def fixed_directory(candidate, kind, original=None):
+    # Only directories created under this opt-in namespace are disposable.
+    # Do not trust a path read from a state file, even when it looks plausible.
+    candidate = Path(candidate).absolute()
+    directory = candidate.with_name(candidate.name + '.ffbuild-current')
+    marker = directory.with_name(directory.name + '.owner.json')
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    if (directory.resolve() != directory or marker.is_symlink()
+            or (original and (directory.is_relative_to(Path(original).resolve())
+                              or Path(original).resolve().is_relative_to(directory)))):
+        raise ValueError(f'unsafe fixed cache path: {directory}')
+    identity = dict(kind=kind, path=str(directory), schema=SCHEMA)
+    if os.path.lexists(directory):
+        if not directory.is_dir() or not marker.is_file():
+            raise ValueError(f'unowned fixed cache: {directory}')
+        if read_json(marker) != dict(identity, inode=directory.stat().st_ino, device=directory.stat().st_dev):
+            raise ValueError(f'fixed cache identity changed: {directory}')
+        if kind == 'objects' and os.path.lexists(directory / '.git'):
+            raise ValueError(f'unexpected repository in object cache: {directory}')
+        shutil.rmtree(directory)
+    elif os.path.lexists(marker):
+        if not marker.is_file() or any(read_json(marker).get(k) != v for k,v in identity.items()):
+            raise ValueError(f'invalid fixed cache marker: {marker}')
+    directory.mkdir()
+    atomic_json(marker, dict(identity, inode=directory.stat().st_ino, device=directory.stat().st_dev))
+    return directory
+
 def build_dir(candidate, key):
     candidate = Path(candidate).absolute()
     index = Path(str(candidate) + '.ffbuild-directory.json')
@@ -178,7 +205,9 @@ def build_dir(candidate, key):
     candidate.parent.mkdir(parents=True, exist_ok=True)
     # Existing directories, including old unrecorded caches, are user data.
     # Never erase/rename them just because this helper cannot prove provenance.
-    if not os.path.lexists(candidate):
+    if os.environ.get('FFBUILD_FIXED_CACHE') == '1':
+        directory = fixed_directory(candidate, 'objects')
+    elif not os.path.lexists(candidate):
         candidate.mkdir()
         directory = candidate
     else:
@@ -378,13 +407,16 @@ def prepare_stage(original, candidate, compat, allow_reuse, extras):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     candidate.parent.mkdir(parents=True, exist_ok=True)
-    if not os.path.lexists(candidate):
+    fixed = os.environ.get('FFBUILD_FIXED_CACHE') == '1'
+    if fixed:
+        stage = fixed_directory(candidate, 'full-source', original)
+    elif not os.path.lexists(candidate):
         stage = candidate
     else:
         stage = Path(tempfile.mkdtemp(prefix=candidate.name + '.ffbuild-', dir=candidate.parent))
         # copytree below requires a fresh, empty destination, not an existing tree.
         stage.rmdir()
-    shutil.copytree(original, stage, symlinks=True)
+    shutil.copytree(original, stage, symlinks=True, dirs_exist_ok=fixed)
     localize_gitfiles(stage, original)
     value = {'schema': SCHEMA, 'source': str(original), 'candidate': str(candidate), 'path': str(stage), 'compat': compat,
              'source_key': key, 'source_files': source_entries(original), 'success': False,
@@ -399,12 +431,17 @@ def rotate_stage_dependencies(stage, exclusions):
     if value.get('schema') != SCHEMA or value.get('path') != str(stage):
         raise ValueError(f'unowned staged source: {stage}')
     candidate = Path(value['candidate'])
-    replacement = Path(tempfile.mkdtemp(prefix=candidate.name + '.ffbuild-', dir=candidate.parent))
-    replacement.rmdir()
+    if os.environ.get('FFBUILD_FIXED_CACHE') == '1':
+        original = Path(value['source'])
+        replacement = fixed_directory(candidate, 'full-source', original)
+        stage = original
+    else:
+        replacement = Path(tempfile.mkdtemp(prefix=candidate.name + '.ffbuild-', dir=candidate.parent))
+        replacement.rmdir()
     excluded = set(exclusions)
     def ignore(base, names):
         return [name for name in names if (Path(base) / name).relative_to(stage).as_posix() in excluded]
-    shutil.copytree(stage, replacement, symlinks=True, ignore=ignore)
+    shutil.copytree(stage, replacement, symlinks=True, ignore=ignore, dirs_exist_ok=True)
     localize_gitfiles(replacement, stage)
     value.update(path=str(replacement), success=False)
     atomic_json(str(replacement) + '.ffbuild-stage.json', value)
@@ -487,6 +524,8 @@ try:
         print(source_compat(args[0], args[1:]))
     elif mode == 'stage':
         print(prepare_stage(args[0], args[1], args[2], args[3], args[4:]))
+    elif mode == 'lite-fixed':
+        print(fixed_directory(args[0], 'lite-source', args[1]))
     elif mode == 'stage-rotate-deps':
         print(rotate_stage_dependencies(args[0], args[1:]))
     elif mode == 'stage-commit':
@@ -501,6 +540,8 @@ try:
         value = read_json(str(args[0]) + '.ffbuild-stage-index.json')
         print(value['source_key'])
     elif mode == 'tree':
+        if '' in args:
+            raise ValueError('refusing to fingerprint an empty cache path')
         print(digest({str(Path(name).absolute()): tree(name) for name in args}))
     elif mode == 'toolchain':
         print(digest(toolchain(args)))
@@ -508,8 +549,8 @@ try:
         sys.exit(0 if record_hit(args[0], args[1]) else 1)
     elif mode == 'commit':
         path, key, *outputs = args
-        if not outputs:
-            raise ValueError('a successful cache record requires installed outputs')
+        if not outputs or '' in outputs:
+            raise ValueError('a successful cache record requires nonempty output paths')
         values = {str(Path(name).absolute()): tree(name) for name in sorted(set(outputs))}
         for name, values_for_path in values.items():
             if values_for_path['.']['kind'] == 'missing':
