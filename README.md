@@ -140,7 +140,9 @@ ffmpeg.exe -i distorted-hdr10.mkv -i reference-hdr10.mkv -filter_complex "[0:v]f
 ./ffmpeg.sh build --only x265,ffmpeg
 ```
 
-`--only` 运行显式列出的阶段；常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。FFmpeg 默认跟踪 `master`，VVenC 跟踪官方 `master`，libaom 与 SVT-AV1 跟踪各自官方 `main`。其余依赖按各自更新策略选择版本。
+`--only` 运行显式列出的阶段。常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。
+
+FFmpeg 默认跟踪 `master`。Full 更新时，x265 与 VVenC 跟踪各自官方 `master`，SVT-AV1 与 libaom 跟踪各自官方 `main`。这四个库按更新时核实的分支最新提交构建，无法核实时停止更新。单独执行 `build` 使用本地源码。其余依赖按各自更新策略选择版本。
 
 使用 `FFBUILD_FIXED_CACHE=1 ./ffmpeg.sh build full` 可以在固定目录更新构建缓存。配置、工具链和依赖兼容时复用对象文件，需要重编时只重建带有归属记录的固定工作目录。请把本地修改放在源码检出中，避免直接编辑缓存。原有的历史工作目录会保留。
 

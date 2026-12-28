@@ -21,6 +21,7 @@ FULL_OFFICIAL_BRANCHES = {
     "libaom": ("https://aomedia.googlesource.com/aom", "main"),
     "svtav1": ("https://github.com/AOMediaCodec/SVT-AV1", "main"),
     "vvenc": ("https://github.com/fraunhoferhhi/vvenc.git", "master"),
+    "x265": ("https://bitbucket.org/multicoreware/x265_git.git", "master"),
 }
 
 
@@ -275,7 +276,7 @@ def main() -> int:
         "build_name": args.build_name,
         "build_started": args.started,
         "build_completed": completed,
-        "source_update_policy": "Full libaom and SVT-AV1 track official main; VVenC tracks official master; other sources use configured branches or latest stable tags; commits describe this build only",
+        "source_update_policy": "Full libaom and SVT-AV1 track official main; VVenC and x265 track official master; other sources use configured branches or latest stable tags; commits describe this build only",
         "build_scope": {
             "mode": args.build_mode,
             "compile_only": args.build_name.endswith("-compile-only"),

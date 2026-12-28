@@ -196,7 +196,8 @@ def patch_amf(source):
     path = regular(Path(source) / 'libavutil/hwcontext_amf.c')
     text = path.read_text()
     start = text.index('static int amf_device_init(')
-    end = text.index('\nstatic int amf_load_library(', start)
+    # Upstream moved amf_load_library above amf_device_init.
+    end = text.index('\n}\n', start) + len('\n}\n')
     body = text[start:end]
     marker = 'AMF requires D3D11 or D3D12; legacy fallbacks are disabled.'
     if marker in body:

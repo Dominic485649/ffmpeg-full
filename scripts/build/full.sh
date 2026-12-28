@@ -152,7 +152,7 @@ declare -A TAG_REGEX=(
   [vvenc]='master'
   [libvpl]='^v2\.[0-9]+(\.[0-9]+)*$'
   [x264]='stable|master'
-  [x265]='^[0-9]+\.[0-9]+(\.[0-9]+)*$|^v[0-9]+\.[0-9]+(\.[0-9]+)*$'
+  [x265]='master'
   [vmaf]='^v[0-9]+(\.[0-9]+)*$'
   [sdl2]='^release-2\.[0-9]+(\.[0-9]+)*$'
   [zlib]='^v[0-9]+(\.[0-9]+)*$'
@@ -1316,6 +1316,13 @@ checkout_stable() {
   echo "     -> $name: source=$remote_url, ref=$tag, commit=$commit_hash"
 }
 
+full_tracks_official_branch() {
+  case "$1" in
+    libaom|svtav1|vvenc|x265) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 full_verify_branch_checkout() {
   local name="$1" repo_dir="$2" git_dir state index_flags
   verify_source_repo_clean "$repo_dir" || return 1
@@ -1449,18 +1456,19 @@ full_update_official_branch() {
 update_one() {
   local name="$1"
   local repo_dir
-  repo_dir="$(ffbuild_source_dir "$name")"
+  repo_dir="$(ffbuild_source_dir "$name")" || return 1
 
   # Check existing inputs before even cloning/fetching another repository.
+  if full_tracks_official_branch "$name"; then
+    if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
+      full_verify_branch_checkout "$name" "$repo_dir" || return 1
+    fi
+    full_update_official_branch "$name" "$repo_dir"
+    return $?
+  fi
   if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
     verify_source_repo_clean "$repo_dir" || return 1
-    case "$name" in
-      libaom|svtav1|vvenc) full_verify_branch_checkout "$name" "$repo_dir" || return 1 ;;
-    esac
   fi
-  case "$name" in
-    libaom|svtav1|vvenc) full_update_official_branch "$name" "$repo_dir"; return $? ;;
-  esac
   clone_if_missing "$name" || return 1
 
   echo "===> verify clean source tree $name"
@@ -1581,10 +1589,11 @@ run_update() {
   for r in "${requested_repos[@]}"; do
     repo_dir="$(ffbuild_source_dir "$r")" || return 1
     if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
-      case "$r" in
-        libaom|svtav1|vvenc) full_verify_branch_checkout "$r" "$repo_dir" || return 1 ;;
-        *) verify_source_repo_clean "$repo_dir" || return 1 ;;
-      esac
+      if full_tracks_official_branch "$r"; then
+        full_verify_branch_checkout "$r" "$repo_dir" || return 1
+      else
+        verify_source_repo_clean "$repo_dir" || return 1
+      fi
     fi
   done
   for r in "${requested_repos[@]}"; do update_one "$r" || return 1; done
