@@ -142,9 +142,11 @@ ffmpeg.exe -i distorted-hdr10.mkv -i reference-hdr10.mkv -filter_complex "[0:v]f
 
 `--only` 运行显式列出的阶段。常规构建可通过完整 `build` 自动核验各阶段缓存。缓存依据源码、配置、工具链、依赖和产物内容判定，构建清单记录实际提交、参数及文件哈希。
 
-FFmpeg 默认跟踪 `master`。Full 更新时，x265 与 VVenC 跟踪各自官方 `master`，SVT-AV1 与 libaom 跟踪各自官方 `main`。这四个库按更新时核实的分支最新提交构建，无法核实时停止更新。单独执行 `build` 使用本地源码。其余依赖按各自更新策略选择版本。
+FFmpeg、[x265](https://github.com/Multicorewareinc/x265)、VVenC 和 VMAF 跟踪官方 `master`，SVT-AV1 和 libaom 跟踪官方 `main`。其他依赖优先使用上游最新兼容稳定版，包括 [x264 stable](https://code.videolan.org/videolan/x264/-/tree/stable)。稳定版超过 12 个月且主分支近 6 个月有代码提交时才切换。SDL 保持 SDL2 接口。单独执行 `build` 使用本地源码。
 
-使用 `FFBUILD_FIXED_CACHE=1 ./ffmpeg.sh build full` 可以在固定目录更新构建缓存。配置、工具链和依赖兼容时复用对象文件，需要重编时只重建带有归属记录的固定工作目录。请把本地修改放在源码检出中，避免直接编辑缓存。原有的历史工作目录会保留。
+LAME 使用[官方 SVN 发行标签](https://svn.code.sf.net/p/lame/svn/tags/)，构建清单中的 Git 提交是对应 SVN 修订的本地快照。JPEG XR 的原始上游已停止维护，例外使用已验证的本地 jxrlib 提交 `91ce33207ad2e7f8961e4fba5268f9ac8af8dc69`。首次构建请将 `FFBUILD_SOURCE_DIR_JXRLIB` 指向该提交的干净检出。缺少该源码或校验不符时更新停止。
+
+`./ffmpeg.sh build full` 默认在固定目录更新构建缓存。配置、工具链和依赖兼容时复用对象文件，需要重编时只重建带有归属记录的固定工作目录。请把本地修改放在源码检出中，避免直接编辑缓存。原有的历史工作目录会保留。
 
 Full 使用 FFmpeg 上游的共享库布局，分别生成 avcodec、avdevice、avfilter、avformat、avutil、swresample 和 swscale。Shaderc 静态链接。GCC 版还静态链接 libstdc++、libgcc 和 winpthread，无需单独分发这三个运行库。
 
@@ -170,6 +172,6 @@ TOOLCHAIN_FLAVOR=gcc16-mingw FFBUILD_COMPILE_ONLY=1 ./ffmpeg.sh build
 
 ## 验证与许可证
 
-程序版本、SHA-256、文件体积与实际通过的用例列在[对应 Release](https://github.com/Dominic485649/ffmpeg-full/releases) 中。
+各版标签下的 `versions.json` 记录编译器、源码提交和程序 SHA-256。[Release](https://github.com/Dominic485649/ffmpeg-full/releases) 提供安装器、预设和校验值。
 
 自有脚本与文档采用 [MIT License](https://github.com/Dominic485649/ffmpeg-full/blob/main/LICENSE)。Full 启用 GPL 和 version 3 并包含 x264/x265，按此构建配置，FFmpeg 预期许可证标识为 **`GPL version 3 or later`**。此预期不代表构建已完成或功能已验证，实际产物以相应构建清单和验收结果为准。FFmpeg、外部库、驱动与安装器组件适用各自许可证，使用与分发仍须自行确认并履行相应许可及适用的专利义务。JPEG XR 参考库的许可及版权见 [第三方声明](THIRD_PARTY_NOTICES.md)。

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+export FFBUILD_FIXED_CACHE="${FFBUILD_FIXED_CACHE:-1}" FFBUILD_BACKUP_PRODUCTS="${FFBUILD_BACKUP_PRODUCTS:-0}"
 
 code_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 default_profile=full

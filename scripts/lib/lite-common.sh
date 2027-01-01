@@ -882,29 +882,6 @@ lite_remove_generated_files() {
   rm -f -- "$@"
 }
 
-# Staged repositories deliberately retain .git for source-version queries.
-# This exception never accepts canonical inputs or arbitrary Git directories:
-# every path must resolve strictly inside the guarded BUILDROOT/_src tree.
-lite_remove_staged_trees() {
-  local path resolved staged_root
-  lite_assert_generated_directory "$BUILDROOT" || return 1
-  lite_assert_generated_directory "$BUILDROOT/_src" || return 1
-  staged_root="$(realpath -m -- "$BUILDROOT/_src")" || return 1
-  for path in "$@"; do
-    lite_assert_generated_path "$path" || return 1
-    resolved="$(realpath -m -- "$path")" || return 1
-    [[ "$resolved" == "$staged_root/"* ]] || {
-      echo "refusing to remove a repository outside staging: $path" >&2
-      return 1
-    }
-    [[ ! -e "$path" || -d "$path" ]] || {
-      echo "refusing to treat a file as a staged source directory: $path" >&2
-      return 1
-    }
-  done
-  rm -rf -- "$@"
-}
-
 run_clean() {
   # Validate directories AND the output file before removing the first path.
   lite_assert_generated_directory "$PREFIX" || return 1
@@ -1170,13 +1147,6 @@ lite_latest_upstream_ref() {
   return 1
 }
 
-latest_stable_tag() {
-  local selected kind ref rest
-  selected="$(lite_latest_upstream_ref "$1")" || return 1
-  IFS=$'\t' read -r kind ref rest <<< "$selected"
-  printf '%s\n' "$ref"
-}
-
 clone_if_missing() {
   local name="$1" selection="${2:-}" dir kind ref expected commit attempt temporary actual
   dir="$(ffbuild_source_dir "$name")" || return 1
@@ -1243,7 +1213,10 @@ update_one() {
   lite_verify_source_clean "$dir" || return 1
   if [[ "$kind" == tag ]]; then
     if [[ -z "$old" ]]; then git -C "$dir" update-ref "$upstream_ref" "$expected" '' || return 1; fi
-    git -C "$dir" switch --no-overwrite-ignore --detach "$upstream_ref" || return 1
+    local active
+    active="$(ffbuild_active_head "$name" "$dir" "$upstream_ref")" || return 1
+    if [[ -n "$active" ]]; then read -r ref expected_commit <<< "$active"; fi
+    git -C "$dir" switch --no-overwrite-ignore --detach "$expected_commit" || return 1
   elif [[ "$name" == ffmpeg-source ]]; then
     if git -C "$dir" show-ref --verify --quiet "refs/heads/$ref"; then
       git -C "$dir" merge-base --is-ancestor "refs/heads/$ref" "$expected_commit" || {
@@ -1689,13 +1662,6 @@ write_shaderc_pc() {
   # Keep the source-derived version instead of a stale hard-coded release number.
   cmp -s "$combined" "$target" || cp -p -- "$combined" "$target"
 }
-seed_shaderc_from_common() {
-  # Full and Lite have different configuration/toolchain/prefix identities.
-  # There is no certified cross-profile export contract: presence, version and
-  # an archive hash alone cannot establish ABI/dependency equivalence.
-  echo 'Full shaderc seed disabled: no complete cross-profile identity certificate' >&2
-  return 1
-}
 # This verifier only parses data; never exec() a checkout's DEPS file. Keep it
 # independent of Lite globals so the shared cache can use the same contract.
 ffbuild_lite_shaderc_deps_key() { ffbuild_cache_shaderc_deps_key "$@"; }
@@ -1711,7 +1677,16 @@ prepare_shaderc_dependencies() {
   # Shared pin synchronization refuses dirty/wrong existing checkouts. Optional
   # verified source seeds supply independent Git clones, never compiled products.
   # No upstream git-sync-deps (which rewrites remotes/checkouts) is executed.
-  ffbuild_cache_shaderc_sync_deps "$stage" "$BUILDROOT" >/dev/null || return 1
+  local seed="${FFBUILD_SHADERC_SOURCE_SEED:-}"
+  if [[ -z "$seed" && "${FFMPEG_PIPELINE:-0}" == 1 ]]; then
+    # Full ran first. Only use its checked-out source if this is the same
+    # revision. The shared synchronizer verifies DEPS and every nested HEAD.
+    seed="$(ffbuild_cache_stage_path "$ROOT/build/_src/libshaderc" 2>/dev/null || true)"
+    if [[ -z "$seed" || "$(git -C "$seed" rev-parse HEAD)" != "$(git -C "$stage" rev-parse HEAD)" ]]; then
+      seed=""
+    fi
+  fi
+  ffbuild_cache_shaderc_sync_deps "$stage" "$BUILDROOT" "$seed" >/dev/null || return 1
   shaderc_dependencies_ready "$stage"
 }
 

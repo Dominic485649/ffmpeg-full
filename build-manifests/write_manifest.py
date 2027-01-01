@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from functools import cache
 import hashlib
 import json
 import os
@@ -17,12 +18,18 @@ from pathlib import Path
 
 # These are update policies, not an assertion that a compile-only checkout was
 # freshly fetched. The updater's per-URL, per-commit refs supply that evidence.
-FULL_OFFICIAL_BRANCHES = {
-    "libaom": ("https://aomedia.googlesource.com/aom", "main"),
-    "svtav1": ("https://github.com/AOMediaCodec/SVT-AV1", "main"),
-    "vvenc": ("https://github.com/fraunhoferhhi/vvenc.git", "master"),
-    "x265": ("https://bitbucket.org/multicoreware/x265_git.git", "master"),
-}
+@cache
+def source_policy() -> dict[str, tuple[str, str]]:
+    workspace = Path(__file__).resolve().parents[1] / "scripts/lib/workspace.sh"
+    script = r'''
+source "$1"
+for name in "${!URLS[@]}"; do
+    printf '%s\t%s\t%s\n' "$name" "${URLS[$name]}" "${TAG_REGEX[$name]}"
+done
+'''
+    rows = subprocess.check_output(["bash", "-ec", script, "policy", str(workspace)], text=True)
+    return {name: (url, ref) for name, url, ref in
+            (line.split("\t") for line in rows.splitlines())}
 
 
 def run(*args: str) -> str:
@@ -33,7 +40,7 @@ def run(*args: str) -> str:
 
 
 def official_branch_selection(name: str, path: Path, commit: str) -> dict[str, object]:
-    url, branch = FULL_OFFICIAL_BRANCHES[name]
+    url, branch = source_policy()[name]
     recorded = False
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit):
         url_key = hashlib.sha256(url.encode("utf-8")).hexdigest()
@@ -54,6 +61,10 @@ def official_branch_selection(name: str, path: Path, commit: str) -> dict[str, o
         for repo in candidates:
             if not (repo / ".git").exists():
                 continue
+            if name == "x264":
+                rolling = f"refs/ffbuild/official-master/{name}/{url_key}/{commit}"
+                if run("git", "-C", str(repo), "rev-parse", "--verify", rolling) == commit:
+                    ref, branch = rolling, "master"
             if run("git", "-C", str(repo), "symbolic-ref", "-q", ref):
                 continue
             if run("git", "-C", str(repo), "rev-parse", "--verify", ref) == commit:
@@ -108,7 +119,10 @@ def repo_info(name: str, path: Path, *, build_name: str = "") -> dict[str, objec
         "working_tree_status_entries": len(status.splitlines()),
         "working_tree_patch_sha256": changes.hexdigest(),
     }
-    if build_name in {"full", "full-compile-only"} and name in FULL_OFFICIAL_BRANCHES:
+    policy = source_policy().get(name)
+    if policy:
+        info["source_url"] = policy[0]
+    if build_name in {"full", "full-compile-only"} and name in {"libaom", "svtav1", "vvenc", "x264", "x265"}:
         info["upstream_selection"] = official_branch_selection(name, path, commit)
     return info
 
@@ -276,7 +290,7 @@ def main() -> int:
         "build_name": args.build_name,
         "build_started": args.started,
         "build_completed": completed,
-        "source_update_policy": "Full libaom and SVT-AV1 track official main; VVenC and x265 track official master; other sources use configured branches or latest stable tags; commits describe this build only",
+        "source_update_policy": "FFmpeg, VMAF, VVenC and x265 use master. libaom and SVT-AV1 use main. Prefer official stable releases, switching to active main/master after 12 months with code within 6 months. LAME uses SVN. JPEG XR is pinned locally.",
         "build_scope": {
             "mode": args.build_mode,
             "compile_only": args.build_name.endswith("-compile-only"),

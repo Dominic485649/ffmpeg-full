@@ -37,30 +37,6 @@ CUDA_ARCH="${CUDA_ARCH:-sm_75}"
 CUDA_CLANG_FLAGS="${CUDA_CLANG_FLAGS:--O2}"
 FFBUILD_COMPILE_ONLY="${FFBUILD_COMPILE_ONLY:-0}"
 
-declare -A URLS=(
-  [ffmpeg-source]="https://github.com/FFmpeg/FFmpeg.git"
-  [nv-codec-headers]="https://github.com/FFmpeg/nv-codec-headers.git"
-  [opus]="https://github.com/xiph/opus.git"
-  [libvpl]="https://github.com/intel/libvpl.git"
-  [libsoxr]="https://github.com/chirlu/soxr.git"
-  [libshaderc]="https://github.com/google/shaderc.git"
-  [vulkan-headers]="https://github.com/KhronosGroup/Vulkan-Headers.git"
-  [libplacebo]="https://github.com/haasn/libplacebo.git"
-  [lcms2]="https://github.com/mm2/Little-CMS.git"
-)
-
-declare -A TAG_REGEX=(
-  [ffmpeg-source]='master'
-  [nv-codec-headers]='^n[0-9]+(\.[0-9]+)*$'
-  [opus]='^v?[0-9]+(\.[0-9]+)*$'
-  [libvpl]='^v2\.[0-9]+(\.[0-9]+)*$'
-  [libsoxr]='^v?[0-9]+(\.[0-9]+)*$'
-  [libshaderc]='^v[0-9]+\.[0-9]+$'
-  [vulkan-headers]='^v[0-9]+(\.[0-9]+)*$'
-  [libplacebo]='^v[0-9]+(\.[0-9]+)*$'
-  [lcms2]='^lcms[0-9]+(\.[0-9]+)*$'
-)
-
 COMMON_STAGES=(opus libsoxr libshaderc vulkan-headers lcms2 libplacebo)
 if [[ "$BACKEND" == "nvenc" ]]; then
   STAGES=(nv-codec-headers "${COMMON_STAGES[@]}" ffmpeg)

@@ -7,10 +7,11 @@
       iconv_canonical="$(ffbuild_source_dir libiconv)" || return 1
       ffbuild_verify_source_clean "$iconv_canonical" || return 1
       iconv_tag="$(GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false -C "$iconv_canonical" \
-        describe --tags --exact-match --match 'libiconv-[0-9]*' HEAD)" || {
+        describe --tags --exact-match --match 'libiconv-[0-9]*' --match 'v[0-9]*' HEAD)" || {
           echo 'libiconv canonical source must be at an exact clean release tag' >&2
           return 1
         }
+      if [[ "$iconv_tag" == v* ]]; then iconv_tag="libiconv-${iconv_tag#v}"; fi
       [[ "$iconv_tag" =~ ^libiconv-([0-9]+(\.[0-9]+)+)$ ]] || {
         echo "libiconv source is not pinned to an exact release tag: $iconv_tag" >&2
         return 1

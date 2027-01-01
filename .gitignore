@@ -2,6 +2,7 @@
 !/.gitignore
 !/LICENSE
 !/README.md
+!/versions.json
 !/THIRD_PARTY_NOTICES.md
 !/ffmpeg.sh
 !/build-manifests/
@@ -22,6 +23,11 @@
 !/scripts/
 /scripts/*
 !/scripts/build/
+/scripts/build/*
+!/scripts/build/full.sh
+!/scripts/build/nvenc.sh
+!/scripts/build/qsv.sh
+!/scripts/build/nmr.sh
 !/scripts/lib/
 /scripts/lib/*
 !/scripts/lib/workspace.sh
@@ -30,6 +36,14 @@
 !/scripts/lib/lite-common.sh
 !/scripts/lib/feature_policy.py
 !/scripts/recipes/
+/scripts/recipes/*
+!/scripts/recipes/full/
+/scripts/recipes/full/*
+!/scripts/recipes/full/*.sh
+!/scripts/recipes/full/full_runtime.py
+!/scripts/recipes/full/libjxr-decoder.patch
+!/scripts/recipes/full/libjxrdec.c
+!/scripts/recipes/full/jxrlib.cmake
 !/shared-patches/
 /shared-patches/*
 !/shared-patches/apply-ffmpeg-patches.sh

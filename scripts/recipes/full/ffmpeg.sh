@@ -36,7 +36,7 @@
       fi
       patch_ffmpeg_libplacebo_vulkan_import "$ff_stage"
       patch_ffmpeg_cxx_runtime "$ff_stage"
-      pushd "$ff_stage" >/dev/null
+      pushd "$ff_stage" >/dev/null || return 1
       # The Full cache wrapper selects a new staged tree when dependency,
       # toolchain or patch compatibility changes. Source-only compatible
       # updates keep configure's unchanged output and make's object cache.
@@ -518,4 +518,4 @@ else:
     print(f"Full output manifest: {output / manifest_name}; previous files: {backup}")
 PYFULLINSTALL
       ffbuild_remove_generated_tree "$payload_root" || return 1
-      popd >/dev/null
+      popd >/dev/null || return 1

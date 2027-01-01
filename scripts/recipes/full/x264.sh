@@ -2,7 +2,7 @@
 # Full Windows build recipe, sourced inside run_stage().
       local stage
       stage="$(stage_src "x264")"
-      pushd "$stage" >/dev/null
+      pushd "$stage" >/dev/null || return 1
       # PREALLOC updates typed pointers through byte-pointer aliases under ThinLTO.
       ./configure \
         --host="$TARGET" \
@@ -45,4 +45,4 @@ PYX264STACK
       fi
       make -j"$JOBS"
       make install
-      popd >/dev/null
+      popd >/dev/null || return 1

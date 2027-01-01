@@ -66,65 +66,16 @@ trap on_error ERR
 
 need_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "missing command: $1"; exit 1; }; }
 
-git_retry() {
-  local attempt
-  for attempt in 1 2 3 4; do
-    if (( attempt % 2 == 1 )); then
-      "$@" && return 0
-    else
-      env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u all_proxy "$@" && return 0
-    fi
-    echo "git command failed ($attempt/4), retrying..." >&2
-    sleep "$((attempt * 5))"
-  done
-  return 1
-}
-
 source_dir() {
   ffbuild_source_dir "$1"
 }
 
-clone_if_missing() {
-  local name="$1" dir url
-  dir="$(source_dir "$name")"
-  [[ -d "$dir/.git" ]] && return 0
-  case "$name" in
-    ffmpeg-source) url="https://github.com/FFmpeg/FFmpeg.git" ;;
-    libsoxr) url="https://github.com/chirlu/soxr.git" ;;
-  esac
-  git_retry git clone --filter=blob:none "$url" "$dir"
-}
-
-update_one() {
-  local name="$1" dir ref
-  clone_if_missing "$name"
-  dir="$(source_dir "$name")"
-  ffbuild_verify_source_clean "$dir" || return 1
-  git_retry git -C "$dir" fetch --tags --prune --force origin
-  if [[ "$name" == "ffmpeg-source" ]]; then
-    ref="$FFMPEG_REF"
-    git -C "$dir" checkout "$ref" 2>/dev/null || git -C "$dir" switch "$ref"
-    git_retry git -C "$dir" pull --ff-only origin "$ref"
-  else
-    ref="$(git -C "$dir" tag -l | grep -E '^v?[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1)"
-    [[ -n "$ref" ]] || { echo "no stable libsoxr tag found"; exit 1; }
-    git -C "$dir" switch --detach "$ref" 2>/dev/null || git -C "$dir" checkout --detach "$ref"
-  fi
-  printf '%s: ref=%s commit=%s\n' "$name" "$ref" "$(git -C "$dir" rev-parse HEAD)"
-}
-
-run_update() {
-  update_one ffmpeg-source
-  update_one libsoxr
-  echo "== Source version manifest =="
-  local name dir
-  for name in ffmpeg-source libsoxr; do
-    dir="$(source_dir "$name")"
-    printf '%-16s ref=%-20s commit=%s\n' "$name" \
-      "$(git -C "$dir" describe --tags --always)" \
-      "$(git -C "$dir" rev-parse --short=12 HEAD)"
-  done
-}
+# Use the same all-input preflight and verified, non-forcing updates as Lite.
+update_nmr_sources() (
+  source "$SCRIPT_DIR/../lib/lite-common.sh"
+  STAGES=(libsoxr)
+  run_update
+)
 
 verify_managed_toolchains() {
   local expected_mingw expected_llvm refresh="${TOOLCHAIN_REFRESH:-1}"
@@ -401,8 +352,8 @@ run_clean() {
 cmd="${1:-all}"
 shift || true
 case "$cmd" in
-  all) run_update; run_build all ;;
-  update) run_update ;;
+  all) update_nmr_sources; run_build all ;;
+  update) update_nmr_sources ;;
   build) run_build "${1:-all}" ;;
   clean) run_clean ;;
   help|-h|--help) usage ;;

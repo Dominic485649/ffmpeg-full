@@ -59,13 +59,13 @@
       local configured_opts required_option
       configured_opts="$(meson configure "$bld")"
       for required_option in enable_float enable_zimg built_in_models; do
-        grep -Eq "^[[:space:]]+$required_option[[:space:]]+true([[:space:]]|$)" <<< "$configured_opts" || {
+        grep -Eq "^[[:space:]]+${required_option}[[:space:]]+true([[:space:]]|$)" <<< "$configured_opts" || {
           echo "libvmaf required option is not enabled: $required_option" >&2
           exit 1
         }
       done
       for required_option in enable_cuda enable_tools enable_tests; do
-        grep -Eq "^[[:space:]]+$required_option[[:space:]]+false([[:space:]]|$)" <<< "$configured_opts" || {
+        grep -Eq "^[[:space:]]+${required_option}[[:space:]]+false([[:space:]]|$)" <<< "$configured_opts" || {
           echo "libvmaf optional target must remain disabled: $required_option" >&2
           exit 1
         }

@@ -77,116 +77,6 @@ CUDA_CLANG="${CUDA_CLANG:-clang-linux}"
 CUDA_ARCH="${CUDA_ARCH:-sm_75}"
 CUDA_CLANG_FLAGS="${CUDA_CLANG_FLAGS:--O2}"
 FFBUILD_COMPILE_ONLY="${FFBUILD_COMPILE_ONLY:-0}"
-# Git 源码库 URL 映射
-declare -A URLS=(
-  [ffmpeg-source]="https://github.com/FFmpeg/FFmpeg.git"
-  [nv-codec-headers]="https://github.com/FFmpeg/nv-codec-headers.git"
-  [amf]="https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git"
-  [opus]="https://github.com/xiph/opus.git"
-  [libwebp]="https://github.com/webmproject/libwebp.git"
-  [zimg]="https://github.com/sekrit-twc/zimg.git"
-  [freetype]="https://github.com/freetype/freetype.git"
-  [harfbuzz]="https://github.com/harfbuzz/harfbuzz.git"
-  [fribidi]="https://github.com/fribidi/fribidi.git"
-  [libass]="https://github.com/libass/libass.git"
-  [fontconfig]="https://gitlab.freedesktop.org/fontconfig/fontconfig.git"
-  [jxrlib]="https://github.com/scrubbbbs/jxrlib-kif.git"
-  [expat]="https://github.com/libexpat/libexpat.git"
-  [dav1d]="https://code.videolan.org/videolan/dav1d.git"
-  [svtav1]="https://github.com/AOMediaCodec/SVT-AV1"
-  [vvenc]="https://github.com/fraunhoferhhi/vvenc.git"
-  [libvpl]="https://github.com/intel/libvpl.git"
-  [x264]="https://github.com/mirror/x264.git"
-  [x265]="https://bitbucket.org/multicoreware/x265_git.git"
-  [vmaf]="https://github.com/Netflix/vmaf.git"
-  [sdl2]="https://github.com/libsdl-org/SDL.git"
-  [zlib]="https://github.com/madler/zlib.git"
-  [bzip2]="https://github.com/libarchive/bzip2.git"
-  [lzma]="https://github.com/tukaani-project/xz.git"
-
-  [libxml2]="https://github.com/GNOME/libxml2.git"
-  [libmp3lame]="https://github.com/TimothyGu/lame.git"
-  [libsoxr]="https://github.com/chirlu/soxr.git"
-  [libaom]="https://aomedia.googlesource.com/aom"
-  [libvpx]="https://chromium.googlesource.com/webm/libvpx"
-  [libopenjpeg]="https://github.com/uclouvain/openjpeg.git"
-  [libsrt]="https://github.com/Haivision/srt.git"
-  [librist]="https://code.videolan.org/rist/librist.git"
-  [libbluray]="https://code.videolan.org/videolan/libbluray.git"
-  [lcms2]="https://github.com/mm2/Little-CMS.git"
-  [librubberband]="https://github.com/breakfastquay/rubberband.git"
-  [libvidstab]="https://github.com/georgmartius/vid.stab.git"
-  [libshaderc]="https://github.com/google/shaderc.git"
-  [libplacebo]="https://github.com/haasn/libplacebo.git"
-  [vulkan-headers]="https://github.com/KhronosGroup/Vulkan-Headers.git"
-  [mbedtls]="https://github.com/Mbed-TLS/mbedtls.git"
-  [avisynth]="https://github.com/AviSynth/AviSynthPlus.git"
-  [libssh]="https://git.libssh.org/projects/libssh.git"
-  [libiconv]="https://github.com/winlibs/libiconv.git"
-  [libpng]="https://github.com/pnggroup/libpng.git"
-  [libsnappy]="https://github.com/google/snappy.git"
-  [libmysofa]="https://github.com/hoene/libmysofa.git"
-  [libdvdread]="https://code.videolan.org/videolan/libdvdread.git"
-  [libdvdnav]="https://code.videolan.org/videolan/libdvdnav.git"
-  [chromaprint]="https://github.com/acoustid/chromaprint.git"
-  [libzmq]="https://github.com/zeromq/libzmq.git"
-)
-
-# Git 源码版本 Tag 匹配正则
-declare -A TAG_REGEX=(
-  [ffmpeg-source]='master'
-  [nv-codec-headers]='^n[0-9]+(\.[0-9]+)*$'
-  [amf]='^v[0-9]+(\.[0-9]+)*$'
-  [opus]='^v?[0-9]+(\.[0-9]+)*$'
-  [libwebp]='^v[0-9]+(\.[0-9]+)*$'
-  [zimg]='^release-[0-9]+(\.[0-9]+)*$'
-  [freetype]='^(VER-[0-9]+(-[0-9]+)+|freetype-[0-9]+(\.[0-9]+)*)$'
-  [harfbuzz]='^v?[0-9]+(\.[0-9]+)*$'
-  [fribidi]='^v?[0-9]+(\.[0-9]+)*$'
-  [libass]='^v?[0-9]+(\.[0-9]+)*$'
-  [fontconfig]='^[0-9]+(\.[0-9]+)*$'
-  [jxrlib]='main'
-  [expat]='^R_[0-9]+(_[0-9]+)+$'
-  [dav1d]='^[0-9]+(\.[0-9]+)*$'
-  [svtav1]='main'
-  [vvenc]='master'
-  [libvpl]='^v2\.[0-9]+(\.[0-9]+)*$'
-  [x264]='stable|master'
-  [x265]='master'
-  [vmaf]='^v[0-9]+(\.[0-9]+)*$'
-  [sdl2]='^release-2\.[0-9]+(\.[0-9]+)*$'
-  [zlib]='^v[0-9]+(\.[0-9]+)*$'
-  [bzip2]='^bzip2-[0-9]+(\.[0-9]+)*$'
-  [lzma]='^v[0-9]+(\.[0-9]+)*$'
-
-  [libxml2]='^v[0-9]+(\.[0-9]+)*$'
-  [libmp3lame]='master'
-  [libsoxr]='^v?[0-9]+(\.[0-9]+)*$'
-  [libaom]='main'
-  [libvpx]='^v[0-9]+(\.[0-9]+)*$'
-  [libopenjpeg]='^v[0-9]+(\.[0-9]+)*$'
-  [libsrt]='^v[0-9]+(\.[0-9]+)*$'
-  [librist]='^v[0-9]+(\.[0-9]+)*$'
-  [libbluray]='^[0-9]+(\.[0-9]+)*$'
-  [lcms2]='^lcms[0-9]+(\.[0-9]+)*$'
-  [librubberband]='^v?[0-9]+(\.[0-9]+)*$'
-  [libvidstab]='^v?[0-9]+(\.[0-9]+)*$'
-  [libshaderc]='^v[0-9]+\.[0-9]+$'
-  [libplacebo]='^v[0-9]+(\.[0-9]+)*$'
-  [vulkan-headers]='^v[0-9]+(\.[0-9]+)*$'
-  [mbedtls]='^v3\.[0-9]+(\.[0-9]+)*$'
-  [avisynth]='^v[0-9]+(\.[0-9]+)*$'
-  [libssh]='^(libssh-)?v?[0-9]+(\.[0-9]+)+$'
-  [libiconv]='^libiconv-[0-9]+(\.[0-9]+)+$'
-  [libpng]='^v?1\.[0-9]+\.[0-9]+$'
-  [libsnappy]='^[0-9]+(\.[0-9]+)+$'
-  [libmysofa]='^v?[0-9]+(\.[0-9]+)+$'
-  [libdvdread]='^v?[0-9]+(\.[0-9]+)+$'
-  [libdvdnav]='^v?[0-9]+(\.[0-9]+)+$'
-  [chromaprint]='^v?[0-9]+(\.[0-9]+)+$'
-  [libzmq]='master'
-)
-
 # 编译依赖阶段列表
 STAGES=(
   "nv-codec-headers"
@@ -726,7 +616,7 @@ run_tool() {
   echo
   echo "== Install bootstrap packages (latest toolchains are downloaded below, not from apt) =="
   as_root apt install -y --no-install-recommends \
-    build-essential \
+    build-essential subversion \
     autoconf automake libtool make \
     pkg-config xxd \
     git curl aria2 ca-certificates tar xz-utils unzip \
@@ -889,6 +779,10 @@ normalize_version() {
     ffmpeg-source|nv-codec-headers)
       echo "${tag#n}"
       ;;
+    libmp3lame)
+      local version="${tag#lame}"
+      echo "${version//_/.}"
+      ;;
     zimg|sdl2)
       echo "${tag#release-}"
       ;;
@@ -921,7 +815,7 @@ normalize_version() {
       tag="${tag#libssh-}"; echo "${tag#v}"
       ;;
     libiconv)
-      echo "${tag#libiconv-}"
+      tag="${tag#libiconv-}"; echo "${tag#v}"
       ;;
     *)
       echo "${tag#v}"
@@ -944,33 +838,8 @@ run_network_command() {
   fi
 }
 
-git_url_variants() {
-  local url="$1" rest
-  printf '%s\n' "$url"
-  case "$url" in
-    https://*)
-      rest="${url#https://}"
-      printf 'http://%s\ngit://%s\n' "$rest" "$rest"
-      ;;
-    http://*)
-      rest="${url#http://}"
-      printf 'https://%s\ngit://%s\n' "$rest" "$rest"
-      ;;
-    git://*)
-      rest="${url#git://}"
-      printf 'https://%s\nhttp://%s\n' "$rest" "$rest"
-      ;;
-  esac
-}
-
-archive_url_variants() {
-  local url="$1" rest
-  printf '%s\n' "$url"
-  case "$url" in
-    https://*) printf 'http://%s\n' "${url#https://}" ;;
-    http://*) printf 'https://%s\n' "${url#http://}" ;;
-  esac
-}
+git_url_variants() { printf '%s\n' "$1"; }
+archive_url_variants() { printf '%s\n' "$1"; }
 
 git_retry() {
   local mode attempt=0
@@ -1016,7 +885,7 @@ git_fetch_retry() {
     return 1
   fi
   # Canonical ls-remote already proved freshness. Existing verified objects need
-  # no history transfer; mirrors may supply only that exact canonical SHA.
+  # no history transfer.
   if ! git -C "$repo_dir" cat-file -e "$expected^{object}" 2>/dev/null; then
     local fetched=0 attempt=0
     if full_windows_git_fetch "$repo_dir" "$canonical_url" "$expected" && \
@@ -1030,14 +899,14 @@ git_fetch_retry() {
           attempt=$((attempt + 1))
           echo "git fetch verified object $expected via $mode (attempt $attempt)"
           if run_network_command "$mode" "$SOURCE_FETCH_TIMEOUT" \
-            git -c http.version=HTTP/1.1 -C "$repo_dir" fetch --no-tags "$candidate" "$expected"; then
+            git -c http.version=HTTP/1.1 -C "$repo_dir" fetch --no-tags --no-write-fetch-head "$candidate" "$expected"; then
             if git -C "$repo_dir" cat-file -e "$expected^{object}"; then fetched=1; break 2; fi
           fi
-          # Some servers refuse raw SHA wants. Fetch the named ref to FETCH_HEAD
-          # only (no destination), then verify the canonical object before any
+          # Some servers refuse raw SHA wants. Fetch the named ref without a
+          # destination, then verify the canonical object before any
           # local tag/remote-tracking ref is installed.
           if run_network_command "$mode" "$SOURCE_FETCH_TIMEOUT" \
-            git -c http.version=HTTP/1.1 -C "$repo_dir" fetch --no-tags "$candidate" "${refspec%%:*}"; then
+            git -c http.version=HTTP/1.1 -C "$repo_dir" fetch --no-tags --no-write-fetch-head "$candidate" "${refspec%%:*}"; then
             if git -C "$repo_dir" cat-file -e "$expected^{object}"; then fetched=1; break 2; fi
           fi
         done
@@ -1063,7 +932,9 @@ git_clone_retry() {
   fi
   mkdir -p "$(dirname "$dir")"
   if [[ -n "$ref" ]]; then
-    clone_args+=(--depth 1 --branch "$ref")
+    clone_args+=(--single-branch --branch "$ref")
+    if [[ "${4:-}" == headers ]]; then clone_args+=(--no-checkout); fi
+    if [[ "${4:-}" != branch ]]; then clone_args+=(--depth 1); fi
   fi
   while IFS= read -r candidate; do
     for mode in proxy direct; do
@@ -1163,43 +1034,21 @@ clone_if_missing() {
       return 1
     fi
     echo "===> clone $name from $url"
-    git_clone_retry "$url" "$repo_dir"
-  fi
-}
-
-latest_stable_tag() {
-  local name="$1"
-  local repo_dir
-  repo_dir="$(ffbuild_source_dir "$name")"
-  local regex="${TAG_REGEX[$name]}"
-  local tag branch
-
-  tag="$(git -C "$repo_dir" for-each-ref --format='%(refname:short)' refs/tags \
-    | sed 's/\^{}$//' \
-    | sort -u \
-    | { grep -E "$regex" || true; } \
-    | while read -r tag; do
-        printf "%s	%s
-" "$(normalize_version "$name" "$tag")" "$tag"
-      done \
-    | sort -V \
-    | tail -n 1 \
-    | cut -f2)"
-  if [[ -n "$tag" ]]; then
-    printf '%s
-' "$tag"
-    return 0
-  fi
-
-  # x264 publishes stable source as branches rather than version tags.
-  for branch in stable master main; do
-    if [[ "$regex" == *"$branch"* ]] \
-      && git -C "$repo_dir" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-      printf '%s
-' "$branch"
-      return 0
+    if full_tracks_official_branch "$name"; then
+      git_clone_retry "$url" "$repo_dir" "${TAG_REGEX[$name]}" branch
+    else
+      local selection kind ref
+      selection="$(full_latest_upstream_ref "$name")" || return 1
+      IFS=$'\t' read -r kind ref _ <<< "$selection"
+      if [[ "$name" == amf ]]; then
+        git_clone_retry "$url" "$repo_dir" "$ref" headers || return 1
+        git -C "$repo_dir" sparse-checkout set --no-cone /amf/public/include/ /LICENSE.txt || return 1
+        git -C "$repo_dir" switch --detach "$ref"
+      else
+        git_clone_retry "$url" "$repo_dir" "$ref" branch
+      fi
     fi
-  done
+  fi
 }
 
 verify_source_repo_clean() {
@@ -1216,8 +1065,7 @@ verify_source_repo_clean() {
 full_ls_remote_retry() {
   local url="$1" mode resolved refs
   shift
-  # A mirror may lag. Only the official URL can establish "latest"; mirrors
-  # are restricted to supplying objects for an already verified official SHA.
+  # Only the official URL can establish freshness.
   if [[ -n "${FFBUILD_WINDOWS_GIT:-}" && -x "$FFBUILD_WINDOWS_GIT" ]]; then
     resolved="$(timeout "$SOURCE_FETCH_TIMEOUT" "$FFBUILD_WINDOWS_GIT" ls-remote --get-url "$url" | tr -d '\r')" || return 1
     full_official_url_matches "$url" "$resolved" || { echo 'Windows Git rewrites the official source to a different authority' >&2; return 1; }
@@ -1239,8 +1087,12 @@ full_ls_remote_retry() {
 
 full_latest_upstream_ref() {
   local name="$1" url="${URLS[$1]}" ref sha refs selected branch peeled regex="${TAG_REGEX[$1]}"
-  if [[ "$name" == ffmpeg-source || "$name" == vmaf ]]; then
-    if [[ "$name" == ffmpeg-source ]]; then ref="$FFMPEG_REF"; else ref="$VMAF_REF"; fi
+  if [[ "$name" == ffmpeg-source || "$name" == vmaf || "$regex" == main || "$regex" == master ]]; then
+    case "$name" in
+      ffmpeg-source) ref="$FFMPEG_REF" ;;
+      vmaf) ref="$VMAF_REF" ;;
+      *) ref="$regex" ;;
+    esac
     git check-ref-format --branch "$ref" >/dev/null || return 1
     refs="$(full_ls_remote_retry "$url" --heads --refs)" || return 1
     while IFS=$'\t' read -r sha branch; do
@@ -1268,13 +1120,6 @@ full_latest_upstream_ref() {
     printf 'tag\t%s\t%s\t%s\n' "$ref" "$sha" "$peeled"
     return 0
   fi
-  refs="$(full_ls_remote_retry "$url" --heads --refs)" || return 1
-  for branch in stable master main; do
-    [[ "$regex" == *"$branch"* ]] || continue
-    while IFS=$'\t' read -r sha ref; do
-      if [[ "$ref" == "refs/heads/$branch" ]]; then printf 'branch\t%s\t%s\n' "$branch" "$sha"; return 0; fi
-    done <<< "$refs"
-  done
   echo "No upstream stable ref matched for $name" >&2
   return 1
 }
@@ -1284,9 +1129,6 @@ checkout_stable() {
   local repo_dir
   repo_dir="$(ffbuild_source_dir "$name")"
   local tag="$2" kind="${3:-}"
-  local ver
-  ver="$(normalize_version "$name" "$tag")"
-
   verify_source_repo_clean "$repo_dir" || return 1
   if [[ "$kind" != tag ]] && git -C "$repo_dir" show-ref --verify --quiet "refs/remotes/origin/$tag"; then
     echo "     -> Fast-forward $name branch $tag..."
@@ -1295,30 +1137,31 @@ checkout_stable() {
         echo "本地分支 $tag 含上游没有的提交，保留并停止更新: $repo_dir" >&2
         return 1
       }
-      git -C "$repo_dir" switch "$tag" || return 1
+      git -C "$repo_dir" switch --no-overwrite-ignore "$tag" || return 1
     else
-      git -C "$repo_dir" switch --create "$tag" --track "origin/$tag" || return 1
+      git -C "$repo_dir" switch --no-overwrite-ignore --create "$tag" --track "origin/$tag" || return 1
     fi
-    git -C "$repo_dir" merge --ff-only "refs/remotes/origin/$tag" || return 1
+    git -C "$repo_dir" merge --no-overwrite-ignore --ff-only "refs/remotes/origin/$tag" || return 1
   elif [[ "$name" == "ffmpeg-source" || "$name" == "vmaf" ]]; then
     echo "缺少所请求的上游分支 origin/$tag: $repo_dir" >&2
     return 1
   else
-    git -C "$repo_dir" switch --detach "refs/tags/$tag" || return 1
+    local active target="refs/tags/$tag"
+    active="$(ffbuild_active_head "$name" "$repo_dir" "$target")" || return 1
+    if [[ -n "$active" ]]; then read -r tag target <<< "$active"; fi
+    git -C "$repo_dir" switch --no-overwrite-ignore --detach "$target" || return 1
   fi
 
   git_retry git -c "remote.origin.url=${URLS[$name]}" -C "$repo_dir" submodule update --init --recursive || return 1
 
   local commit_hash
   commit_hash="$(git -C "$repo_dir" rev-parse HEAD)"
-  local remote_url
-  remote_url="$(git -C "$repo_dir" remote get-url origin)"
-  echo "     -> $name: source=$remote_url, ref=$tag, commit=$commit_hash"
+  echo "     -> $name: source=${URLS[$name]}, ref=$tag, commit=$commit_hash"
 }
 
 full_tracks_official_branch() {
   case "$1" in
-    libaom|svtav1|vvenc|x265) return 0 ;;
+    libaom|svtav1|vvenc|x264|x265) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1339,6 +1182,28 @@ full_verify_branch_checkout() {
     echo "$name has assume-unchanged or skip-worktree entries; preserving them" >&2
     return 1
   fi
+}
+
+# git describe needs release tags even when the source selector is a branch.
+# Only import official release tags reachable from the already verified tip.
+full_sync_version_tags() {
+  local repo="$1" url="$2" tip="$3" refs sha ref commit tag
+  local -A objects=() peeled=()
+  refs="$(full_ls_remote_retry "$url" --tags)" || return 1
+  while IFS=$'\t' read -r sha ref; do
+    [[ "$ref" =~ ^(refs/tags/v?[0-9]+(\.[0-9]+)+)(\^\{\})?$ ]] || continue
+    tag="${BASH_REMATCH[1]}"
+    [[ "$sha" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1
+    if [[ "$ref" == "$tag" ]]; then objects[$tag]="$sha"; else peeled[$tag]="$sha"; fi
+  done <<< "$refs"
+  for ref in "${!objects[@]}"; do
+    commit="${peeled[$ref]:-${objects[$ref]}}"
+    # The migration converted some annotated tags to lightweight tags.
+    [[ "$(git -C "$repo" rev-parse -q --verify "$ref^{commit}")" != "$commit" ]] || continue
+    GIT_NO_LAZY_FETCH=1 git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || continue
+    git -C "$repo" merge-base --is-ancestor "$commit" "$tip" || continue
+    git_fetch_retry "$repo" "$url" "$ref:$ref" "${objects[$ref]}" || return 1
+  done
 }
 
 # Resolve the configured branch from the official URL independently of origin.
@@ -1385,6 +1250,14 @@ full_update_official_branch() {
   current="$(git -C "$repo_dir" rev-parse --verify 'HEAD^{commit}')" || return 1
   initial_branch="$(git -C "$repo_dir" symbolic-ref -q HEAD || true)"
 
+  local active
+  if [[ "$name" == x264 ]]; then
+    if ! git -C "$repo_dir" cat-file -e "$expected^{commit}" 2>/dev/null; then
+      git_retry git -C "$repo_dir" fetch --no-tags --no-write-fetch-head "$url" "$expected" || return 1
+    fi
+    active="$(ffbuild_active_head "$name" "$repo_dir" "$expected")" || return 1
+    if [[ -n "$active" ]]; then read -r upstream_branch expected <<< "$active"; fi
+  fi
   url_key="$(printf '%s' "$url" | sha256sum)" || return 1
   url_key="${url_key%% *}"
   [[ "$url_key" =~ ^[0-9a-f]{64}$ ]] || return 1
@@ -1400,7 +1273,7 @@ full_update_official_branch() {
   }
 
   # Fetch the exact SHA from the official URL, never by origin or by a tag.
-  # Do not update FETCH_HEAD, tags, branches, or remote-tracking refs.
+  # Fetch version tags separately after checking ancestry.
   if full_windows_git_fetch "$repo_dir" "$url" "$expected"; then
     fetched=1
   else
@@ -1425,6 +1298,10 @@ full_update_official_branch() {
     echo "$name cannot fast-forward the current checkout to official $upstream_branch; preserving it" >&2
     return 1
   }
+
+  if [[ "$name" != x264 ]]; then
+    full_sync_version_tags "$repo_dir" "$url" "$expected" || return 1
+  fi
 
   # Do not let an implicit submodule checkout overwrite ignored user files.
   # Fail closed on gitlinks rather than modifying an unprotected child tree.
@@ -1453,6 +1330,42 @@ full_update_official_branch() {
   echo "     -> $name: source=$url, ref=refs/heads/$upstream_branch, commit=$expected"
 }
 
+# SVN exports are immutable inputs. A deterministic, parentless local Git
+# snapshot lets the same stage and manifest checks cover SVN and Git sources.
+full_update_lame() (
+  local dir="$1" base="${URLS[libmp3lame]}" tag rev url tmp tree commit ref old
+  tag="$(svn ls --non-interactive "$base/" | sed 's:/$::' | grep -E "${TAG_REGEX[libmp3lame]}" | sort -V | tail -1)" || return 1
+  [[ "$tag" =~ ${TAG_REGEX[libmp3lame]} ]] || return 1
+  url="$base/$tag"
+  rev="$(svn info --non-interactive --show-item last-changed-revision "$url")" || return 1
+  [[ "$rev" =~ ^[0-9]+$ ]] || return 1
+  ref="refs/tags/svn-$tag-r$rev"
+  echo "===> LAME: $url@$rev"
+  mkdir -p -- "$(dirname "$dir")" || return 1
+  tmp="$(mktemp -d "$(dirname "$dir")/.lame-export.XXXXXXXX")" || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  svn export --non-interactive --ignore-externals --native-eol LF -q -r "$rev" "$url@$rev" "$tmp/src" || return 1
+  git init -q "$tmp/src" || return 1
+  git -C "$tmp/src" -c core.autocrlf=false add -f -- . || return 1
+  tree="$(git -C "$tmp/src" write-tree)" || return 1
+  export GIT_AUTHOR_NAME=ffbuild GIT_AUTHOR_EMAIL=svn@localhost GIT_AUTHOR_DATE='2000-01-01T00:00:00Z'
+  export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL" GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+  commit="$(git -C "$tmp/src" commit-tree "$tree" -m "$url@$rev")" || return 1
+  git -C "$tmp/src" update-ref --no-deref HEAD "$commit" || return 1
+  if [[ ! -e "$dir" && ! -L "$dir" ]]; then
+    mv -T -n -- "$tmp/src" "$dir" && [[ ! -e "$tmp/src" ]] || return 1
+  fi
+  verify_source_repo_clean "$dir" || return 1
+  old="$(git -C "$dir" rev-parse --verify "$ref" 2>/dev/null || true)"
+  [[ -z "$old" || "$old" == "$commit" ]] || { echo "LAME snapshot conflict: $ref" >&2; return 1; }
+  if [[ -d "$tmp/src" ]]; then
+    git -C "$dir" fetch -q --no-write-fetch-head --no-tags "$tmp/src" "$commit" || return 1
+  fi
+  git -C "$dir" update-ref "$ref" "$commit" "$old" || return 1
+  git -C "$dir" switch --no-overwrite-ignore --detach "$commit" || return 1
+  verify_source_repo_clean "$dir"
+)
+
 update_one() {
   local name="$1"
   local repo_dir
@@ -1469,12 +1382,23 @@ update_one() {
   if [[ -e "$repo_dir" || -L "$repo_dir" ]]; then
     verify_source_repo_clean "$repo_dir" || return 1
   fi
+  case "$name" in
+    jxrlib)
+      [[ "$(git -C "$repo_dir" rev-parse HEAD)" == "${TAG_REGEX[jxrlib]}" &&
+         "$(git -C "$repo_dir" rev-parse 'HEAD^{tree}')" == b726dd4faa8afedcb552df1d3f1866a7931d9aec ]] || {
+        echo 'JPEG XR requires the verified local snapshot. Set FFBUILD_SOURCE_DIR_JXRLIB.' >&2
+        return 1
+      }
+      echo "===> jxrlib: retired upstream, verified local exception ${TAG_REGEX[jxrlib]}"
+      return 0 ;;
+    libmp3lame) full_update_lame "$repo_dir"; return $? ;;
+  esac
   clone_if_missing "$name" || return 1
 
   echo "===> verify clean source tree $name"
   verify_source_repo_clean "$repo_dir" || return 1
 
-  # Fetch canonical/mirror URLs explicitly; preserve the user's origin config.
+  # Fetch canonical URLs explicitly; preserve the user's origin config.
   local url="${URLS[$name]}"
 
   echo "===> resolve latest upstream ref $name"
@@ -1898,7 +1822,13 @@ full_prepare_shaderc_dependencies() {
   # Never let an upstream sync script alter an existing checkout/config. A
   # failed or unknown tree stays intact while acquisition uses a new copy.
   stage="$(ffbuild_cache__python stage-rotate-deps "$stage" "${FULL_SHADERC_DEP_DIRS[@]}")" || return 1
-  if ffbuild_cache_shaderc_sync_deps "$stage" "$BUILDROOT" >/dev/null; then
+  local seed="${FFBUILD_SHADERC_SOURCE_SEED:-}" shared="$ROOT/build_shared_deps/current/build/_src/libshaderc.ffbuild-current"
+  if [[ -z "$seed" && "${FFMPEG_PIPELINE:-0}" == 1 && -d "$shared/.git" ]] &&
+     [[ "$(git -C "$shared" rev-parse HEAD)" == "$(git -C "$stage" rev-parse HEAD)" ]] &&
+     ffbuild_cache_shaderc_deps_key "$shared" >/dev/null 2>&1; then
+    seed="$shared"
+  fi
+  if ffbuild_cache_shaderc_sync_deps "$stage" "$BUILDROOT" "$seed" >/dev/null; then
     printf '%s\n' "$stage"
     return 0
   fi
@@ -2253,15 +2183,6 @@ full_verify_shared_runtime() {
       }
     fi
   done
-}
-
-require_wsl_tool() {
-  local tool="$1" path
-  path="$(type -P "$tool" || true)"
-  [[ -n "$path" ]] || { echo "缺少 WSL 原生命令: $tool" >&2; exit 1; }
-  case "$(realpath "$path")" in
-    /mnt/*|*.exe) echo "$tool 必须是 WSL 原生程序: $path" >&2; exit 1 ;;
-  esac
 }
 
 full_write_compile_only_record() {
